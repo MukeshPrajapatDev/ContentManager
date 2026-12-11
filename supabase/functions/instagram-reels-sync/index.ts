@@ -74,6 +74,7 @@ Deno.serve(async req=>{
  if(req.headers.get('Origin')!==ORIGIN)return reply(403,'Unexpected origin.');
  const auth=req.headers.get('Authorization')||'';
  if(!/^Bearer [^\s]+$/.test(auth))return reply(401,'Sign in first.');
+ let releaseSync=null;
  try{
  const body=await req.json().catch(()=>null);
  if(body?.workspace_id!==WORKSPACE)return reply(403,'Workspace not authorized.');
@@ -93,10 +94,12 @@ Deno.serve(async req=>{
  if(!connection)return reply(409,'Connect Instagram first.');
  const init=await rest('instagram_reel_cache?on_conflict=workspace_id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({workspace_id:WORKSPACE})});
  if(!init.ok)return reply(503,'Could not initialize reel cache.');
- const now=new Date(),next=new Date(now.getTime()+900000);
+ // Temporary in-flight lease, not a post-sync cooldown.
+ const now=new Date(),next=new Date(now.getTime()+300000);
  const lock=await rest('instagram_reel_cache?'+filter+'&next_allowed_at=lte.'+encodeURIComponent(now.toISOString()),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({next_allowed_at:next.toISOString()})});
  if(!lock.ok)return reply(503,'Could not reserve reel sync.');
- if(!(await lock.json()).length)return reply(429,'Reel sync was attempted recently. Try again in 15 minutes.');
+ if(!(await lock.json()).length)return reply(409,'A reel sync is already running. Retry after it finishes.');
+ releaseSync=async()=>{await rest('instagram_reel_cache?'+filter+'&next_allowed_at=eq.'+encodeURIComponent(next.toISOString()),{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({next_allowed_at:new Date().toISOString()})});};
  const profile=await metaProfile(connection,WORKSPACE,'hemlata_ri_duniya');
  const graph=profile.graph;
  profile.codes.clear();
@@ -161,4 +164,5 @@ Deno.serve(async req=>{
  }
  return json(200,{reels:reels.length,verified:successful,thumbnails,synced_at:synced,warning:successful===reels.length?null:'View insights unavailable for some reels. Meta insights error codes: '+([...profile.insightErrors].join(', ')||'none returned')+'.'+permissionNote});
  }catch(e){return reply(502,e instanceof Error&&/^(Meta could not verify|Saved Meta authorization|Meta app secret)/.test(e.message)?e.message:'Could not sync reels from Meta.')}
+ finally{if(releaseSync){try{await releaseSync()}catch(_){/* Lease expires if cleanup fails. */}}}
 });
