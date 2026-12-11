@@ -33,7 +33,7 @@ Deno.serve(async req=>{
  const rest=(path,init={})=>fetch(url+'/rest/v1/'+path,{...init,headers:{...headers,...init.headers},signal:AbortSignal.timeout(10000)});
 
  // Verify the existing encrypted connection without changing the active analytics provider.
- if(body.action==='verify'){
+ if(body.action==='verify'||body.action==='subscribe_webhook'){
   const expected=(Deno.env.get('INSTAGRAM_USERNAME')||'').trim().replace(/^@/,'').toLowerCase();
   if(!/^[a-z0-9_.]{1,30}$/.test(expected))return json(503,{error:'Configure INSTAGRAM_USERNAME in Edge Function Secrets first.'});
   const stored=await rest('meta_connections?select=encrypted_token&workspace_id=eq.'+w+'&limit=1');
@@ -49,13 +49,13 @@ Deno.serve(async req=>{
    token=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(iv),additionalData:enc.encode(w)},key,bytes(cipher)));
   }catch(_){return json(409,{error:'Saved Meta authorization cannot be decrypted. Reconnect Instagram.'});}
   const codes=new Set();
-  const graph=async(path,params={},credential=token)=>{
+  const graph=async(path,params={},credential=token,method='GET')=>{
    try{
     const hkey=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
     const proof=hex(await crypto.subtle.sign('HMAC',hkey,enc.encode(credential)));
     const endpoint=new URL('https://graph.facebook.com/'+version+'/'+path);
     endpoint.search=new URLSearchParams({...params,appsecret_proof:proof}).toString();
-    const response=await fetch(endpoint,{headers:{Authorization:'Bearer '+credential},signal:AbortSignal.timeout(10000),redirect:'error'});
+    const response=await fetch(endpoint,{method,headers:{Authorization:'Bearer '+credential},signal:AbortSignal.timeout(10000),redirect:'error'});
     const data=await response.json().catch(()=>null);
     if(!response.ok||!data||data.error){const code=Number(data?.error?.code);if(Number.isInteger(code)&&code>0)codes.add(code);return null;}
     return data;
@@ -79,6 +79,20 @@ Deno.serve(async req=>{
   if(!match){
    const detail=codes.has(190)?'The Meta token may be expired or invalid. Reconnect if needed.':'Confirm the Instagram account is assigned to the integration and the required Instagram/Page permissions are granted.';
    return json(422,{error:'Meta could not verify @'+expected+' or read its follower count. '+detail,meta_codes:[...codes]});
+  }
+  if(body.action==='subscribe_webhook'){
+   const page=(pages?.data||[]).find(p=>validId(p.id)&&p.instagram_business_account?.id===match.id&&typeof p.access_token==='string'&&p.access_token);
+   if(!page)return json(422,{error:'No linked Facebook Page access token was returned for @'+expected+'. Confirm Page access and pages_show_list permission, then reconnect.',meta_codes:[...codes]});
+   codes.clear();
+   const current=await graph(page.id+'/subscribed_apps',{},page.access_token);
+   if(!Array.isArray(current?.data))return json(422,{error:'Could not read Page subscriptions. Check pages_manage_metadata and Page access.',meta_codes:[...codes]});
+   const existing=current.data.find(a=>String(a.id)===appId);
+   if(existing)return json(200,{subscribed:true,already_subscribed:true,instagram:{id:match.id,username:match.username}});
+   const added=await graph(page.id+'/subscribed_apps',{subscribed_fields:'feed'},page.access_token,'POST');
+   if(added?.success!==true)return json(422,{error:'Meta rejected the linked Page subscription. Check pages_manage_metadata and Page access.',meta_codes:[...codes]});
+   const confirmed=await graph(page.id+'/subscribed_apps',{},page.access_token);
+   if(!confirmed?.data?.some(a=>String(a.id)===appId))return json(502,{error:'Meta accepted the subscription but read-back confirmation failed. Retry verification.',meta_codes:[...codes]});
+   return json(200,{subscribed:true,already_subscribed:false,instagram:{id:match.id,username:match.username}});
   }
   return json(200,{connected:true,verified:true,instagram:{id:match.id,username:match.username,followers_count:match.followers_count}});
  }
