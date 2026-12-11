@@ -81,18 +81,23 @@ Deno.serve(async req=>{
    return json(422,{error:'Meta could not verify @'+expected+' or read its follower count. '+detail,meta_codes:[...codes]});
   }
   if(body.action==='subscribe_webhook'){
-   const page=(pages?.data||[]).find(p=>validId(p.id)&&p.instagram_business_account?.id===match.id&&typeof p.access_token==='string'&&p.access_token);
-   if(!page)return json(422,{error:'No linked Facebook Page access token was returned for @'+expected+'. Confirm Page access and pages_show_list permission, then reconnect.',meta_codes:[...codes]});
+   // Unified Login: subscribe the verified Instagram account directly with the existing SUAT.
+   const direct=await graph(match.id,{fields:'id,username'},token);
+   if(direct?.id!==match.id||String(direct?.username||'').toLowerCase()!==expected)return json(422,{error:'The saved Unified Login token could not verify the Instagram account directly.',meta_codes:[...codes]});
    codes.clear();
-   const current=await graph(page.id+'/subscribed_apps',{},page.access_token);
-   if(!Array.isArray(current?.data))return json(422,{error:'Could not read Page subscriptions. Check pages_manage_metadata and Page access.',meta_codes:[...codes]});
-   const existing=current.data.find(a=>String(a.id)===appId);
-   if(existing)return json(200,{subscribed:true,already_subscribed:true,instagram:{id:match.id,username:match.username}});
-   const added=await graph(page.id+'/subscribed_apps',{subscribed_fields:'feed'},page.access_token,'POST');
-   if(added?.success!==true)return json(422,{error:'Meta rejected the linked Page subscription. Check pages_manage_metadata and Page access.',meta_codes:[...codes]});
-   const confirmed=await graph(page.id+'/subscribed_apps',{},page.access_token);
-   if(!confirmed?.data?.some(a=>String(a.id)===appId))return json(502,{error:'Meta accepted the subscription but read-back confirmation failed. Retry verification.',meta_codes:[...codes]});
-   return json(200,{subscribed:true,already_subscribed:false,instagram:{id:match.id,username:match.username}});
+   const edge=match.id+'/subscribed_apps';
+   const current=await graph(edge,{},token);
+   const isOurs=a=>String(a?.id||a?.instagram_business_account?.id||a?.app?.id||'')===appId;
+   const fieldsOf=a=>Array.isArray(a?.subscribed_fields)?a.subscribed_fields.filter(f=>typeof f==='string'):[];
+   const existing=Array.isArray(current?.data)?current.data.find(isOurs):null;
+   if(existing&&fieldsOf(existing).includes('comments'))return json(200,{subscribed:true,readback_verified:true,already_subscribed:true,instagram:{id:match.id,username:match.username}});
+   // Preserve previously requested messaging fields when enabling comments.
+   const fields=[...new Set([...fieldsOf(existing),'comments','messages','messaging_postbacks'])];
+   const added=await graph(edge,{subscribed_fields:fields.join(',')},token,'POST');
+   if(added?.success!==true)return json(422,{error:'Meta rejected the direct Instagram webhook subscription (Unified Login). Check Instagram webhook fields and account permissions.',meta_codes:[...codes]});
+   const confirmed=await graph(edge,{},token);
+   const row=Array.isArray(confirmed?.data)?confirmed.data.find(isOurs):null;
+   return json(200,{subscribed:true,readback_verified:!!row&&fieldsOf(row).includes('comments'),already_subscribed:false,instagram:{id:match.id,username:match.username}});
   }
   return json(200,{connected:true,verified:true,instagram:{id:match.id,username:match.username,followers_count:match.followers_count}});
  }
