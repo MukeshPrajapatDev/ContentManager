@@ -11,7 +11,7 @@ async function latest(){
  if(inflight)return inflight;
  inflight=(async()=>{
   if(!base||!key)throw Error('Unavailable');
-  const params=new URLSearchParams({select:'followers,recorded_at',workspace_id:'eq.'+WORKSPACE_ID,source:'eq.meta',order:'recorded_at.desc',limit:'1'});
+  const params=new URLSearchParams({select:'followers,media_count,recorded_at',workspace_id:'eq.'+WORKSPACE_ID,source:'eq.meta',order:'recorded_at.desc',limit:'1'});
   const response=await fetch(base+'/rest/v1/instagram_snapshots?'+params,{headers:{apikey:key,...(key.startsWith('eyJ')?{Authorization:'Bearer '+key}:{})},signal:AbortSignal.timeout(8000)});
   if(!response.ok)throw Error('Unavailable');
   const rows=await response.json();
@@ -19,7 +19,8 @@ async function latest(){
   if(!row)return null;
   const n=Number(row.followers),t=Date.parse(row.recorded_at);
   if(row.followers==null||!Number.isSafeInteger(n)||n<0||n>10000000000||!Number.isFinite(t))throw Error('Invalid snapshot');
-  cached={username:'hemlata_ri_duniya',followers:n,source:'meta',updated_at:new Date(t).toISOString()};
+  const media=row.media_count==null?null:Number(row.media_count);
+  cached={username:'hemlata_ri_duniya',followers:n,posts:Number.isSafeInteger(media)&&media>=0&&media<=10000000000?media:null,source:'meta',updated_at:new Date(t).toISOString()};
   expires=Date.now()+300000;
   return cached;
  })();
