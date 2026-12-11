@@ -50,8 +50,15 @@ async function metaProfile(row,w,expected){
    throw Error('Meta could not verify @'+expected+' or read its follower count. '+detail);
   }
 
- const selected=candidates.find(c=>c.ig?.id===match.id);
- return {id:match.id,graph:(path,params)=>graph(path,params,selected?.credential||token)};
+ const credentials=[...new Set([...candidates.filter(c=>c.ig?.id===match.id).map(c=>c.credential),token])];
+ return {id:match.id,codes,graph:async(path,params)=>{
+  for(const credential of credentials){
+   const result=await graph(path,params,credential);
+   if(result)return result;
+  }
+  return null;
+ }};
+
 }
 
 const WORKSPACE='916278d6-6bd9-454e-aa5c-237fdf341cf3';
@@ -88,17 +95,31 @@ Deno.serve(async req=>{
  if(!(await lock.json()).length)return reply(429,'Reel sync was attempted recently. Try again in 15 minutes.');
  const profile=await metaProfile(connection,WORKSPACE,'hemlata_ri_duniya');
  const graph=profile.graph;
+ profile.codes.clear();
+ const metaCodes=()=>[...profile.codes].join(', ')||'none returned';
  let media=[],after=null;
  for(let page=0;page<3;page++){
   const params={fields:'id,media_product_type,permalink,caption,timestamp',limit:'50'};
   if(after)params.after=after;
   const result=await graph(profile.id+'/media',params);
-  if(!Array.isArray(result?.data))return reply(502,'Meta could not list Instagram media. Check Instagram permissions.');
+  if(!Array.isArray(result?.data))return reply(502,'Meta could not list Instagram media. Check Instagram permissions. Meta codes: '+metaCodes());
   media.push(...result.data);
   if(!result.paging?.next||!result.paging?.cursors?.after)break;
   after=result.paging.cursors.after;
  }
- const entries=Array.from(new Map(media.filter(x=>x?.media_product_type==='REELS'&&typeof x.id==='string'&&/^\d{1,30}$/.test(x.id)&&typeof x.permalink==='string'&&/^https:\/\/(?:www\.)?instagram\.com\/(?:reel|reels|p)\/[A-Za-z0-9_-]+\/?$/.test(x.permalink)).map(x=>[x.id,x])).values()).slice(0,50);
+ const normalized=media.flatMap(item=>{
+  if(!item||typeof item.id!=='string'||!/^\d{1,30}$/.test(item.id))return [];
+  try{
+   const link=new URL(item.permalink);
+   if(link.protocol!=='https:'||!['instagram.com','www.instagram.com'].includes(link.hostname))return [];
+   const parts=link.pathname.match(/^\/(reel|reels|p)\/([A-Za-z0-9_-]+)\/?$/);
+   if(!parts||(item.media_product_type!=='REELS'&&!['reel','reels'].includes(parts[1])))return [];
+   return [{...item,permalink:'https://www.instagram.com/'+(parts[1]==='p'?'p':'reel')+'/'+parts[2]+'/'}];
+  }catch(_){return []}
+ });
+ const entries=Array.from(new Map(normalized.map(x=>[x.id,x])).values()).slice(0,50);
+ if(!entries.length)return reply(422,'Meta returned '+media.length+' media items but none matched a reel. Media types: '+[...new Set(media.map(x=>String(x.media_product_type||'unknown').replace(/[^A-Z_]/g,'').slice(0,24)))].slice(0,8).join(', ')+'.');
+ profile.codes.clear();
  const previous=await rest('instagram_reel_cache?'+filter+'&select=reels&limit=1');
  if(!previous.ok)return reply(503,'Could not load previous reel counts.');
  const old=new Map(((await previous.json())[0]?.reels||[]).map(x=>[x.permalink,x]));
@@ -118,12 +139,10 @@ Deno.serve(async req=>{
   }));
   reels.push(...rows);
  }
- // Do not erase the last usable snapshot if all insights failed.
- if(entries.length&&!successful)return reply(422,'Meta returned no reel view insights. Check instagram_manage_insights and pages_read_engagement permissions.');
- if(!entries.length)return reply(422,'No reels were returned by Meta.');
+ // The catalogue is useful even when Meta denies insights. Keep any previous verified view counts.
  const synced=new Date().toISOString();
  const save=await rest('instagram_reel_cache?'+filter,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({reels,synced_at:synced})});
  if(!save.ok)return reply(503,'Could not save reel stats.');
- return json(200,{reels:reels.length,verified:successful,synced_at:synced});
+ return json(200,{reels:reels.length,verified:successful,synced_at:synced,warning:successful===reels.length?null:'Some view counts unavailable. Check instagram_manage_insights and pages_read_engagement permissions. Meta codes: '+metaCodes()});
  }catch(e){return reply(502,e instanceof Error&&/^(Meta could not verify|Saved Meta authorization|Meta app secret)/.test(e.message)?e.message:'Could not sync reels from Meta.')}
 });
