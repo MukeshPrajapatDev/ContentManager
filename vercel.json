@@ -22,10 +22,5 @@
         }
       ]
     }
-  ],
-  "functions": {
-    "api/instagram-refresh.js": {
-      "maxDuration": 90
-    }
-  }
+  ]
 }
