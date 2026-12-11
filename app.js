@@ -63,7 +63,7 @@ async function load(){
  const ws=check(await db.from('workspaces').select('id,name').order('created_at').limit(1));
  if(S.session?.user.id!==uid||authRevision!==revision)return;
  S.workspace=ws[0]||null;
- if(!S.workspace){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Access pending</h1><p>Your account is registered as <strong>'+esc(S.session.user.email)+'</strong>. Ask the workspace administrator to grant access.</p><div class="actions">'+btn('Check access','reload','', 'primary')+btn('Sign out','logout')+'</div></div></main>';return}
+ if(!S.workspace){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Access pending</h1><p>Your account is registered as <strong>'+esc(S.session.user.email)+'</strong>. Ask the workspace administrator to grant access.</p><div class="actions">'+btn('Check access','reload','', 'primary')+btn('Change password','changePassword')+btn('Sign out','logout')+'</div></div></main>';return}
  const w=S.workspace.id;
  const tables=['reel_ideas','affiliate_links','categories','series','reel_affiliates','affiliate_platforms'];
  const results=await Promise.all(tables.map(t=>db.from(t).select('*').eq('workspace_id',w)));
@@ -177,7 +177,27 @@ async function syncInstagramReels(){
  finally{S.syncingReels=false;if(S.workspace?.id===w&&S.session?.user.id===uid)render()}
 }
 function metaPanel(){return S.isAdmin?'<div class="panel"><h2>Instagram connection</h2><p class="muted">Verify your saved Meta connection. Connected accounts use Meta for analytics; Apify is used only when no Meta connection exists.</p><p aria-live="polite" class="meta">'+esc(S.metaVerification||'Use Verify Instagram to check an existing authorization.')+'</p><div class="actions">'+btn('Verify Instagram','verifyMeta','','primary')+btn('Connect Instagram with Meta','connectMeta','','secondary')+'</div><h3>Portfolio reels</h3><p class="meta" aria-live="polite">'+esc(S.reelSyncStatus||'Sync reel views and links to the public portfolio.')+'</p>'+(S.syncingReels?'<button disabled>Syncing…</button>':btn('Sync Instagram reels','syncInstagramReels','','primary'))+'</div>':''}
-function settings(){return '<div class="sectionhead settings-intro"><div><h1>Settings</h1><p class="muted">Make the workspace work for you.</p></div></div><div class="panel account-panel"><div class="account-avatar">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</div><div><h2>'+esc(S.workspace.name)+'</h2><p class="muted">'+esc(S.session.user.email)+'</p></div>'+btn('Sign out','logout')+'</div>'+metaPanel()+taxonomyPanel('series')+taxonomyPanel('categories')+taxonomyPanel('affiliate_platforms')+approvalsPanel()}
+function passwordForm(){
+ if(!S.session?.user?.email||S.busy)return;
+ show('Change password','<form id="passwordform"><p class="muted">Update the password for '+esc(S.session.user.email)+'. Your current password is required.</p><label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label><label>New password<input name="new_password" type="password" autocomplete="new-password" minlength="8" required></label><label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" minlength="8" required></label><small>Use at least 8 characters and choose a password you do not use elsewhere.</small><label class="check"><input type="checkbox" id="show-account-passwords"> Show passwords</label><p id="password-form-error" role="alert" class="muted"></p><div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Update password</button></div></form>');
+}
+async function updateAccountPassword(v){
+ const uid=S.session?.user.id,email=S.session?.user.email;
+ if(!uid||!email)throw Error('Sign in again to change your password.');
+ if(typeof v.new_password!=='string'||v.new_password.length<8)throw Error('Use at least 8 characters for the new password.');
+ if(v.new_password!==v.confirm_password)throw Error('New passwords do not match.');
+ if(!v.current_password)throw Error('Enter your current password.');
+ if(v.current_password===v.new_password)throw Error('Choose a different new password.');
+ // Reauthenticate using the signed-in account only. The existing SDK is retained.
+ const verified=await db.auth.signInWithPassword({email,password:v.current_password});
+ if(verified.error){
+  if(verified.error.code==='invalid_credentials')throw Error('Current password is incorrect.');
+  throw verified.error;
+ }
+ if(verified.data?.user?.id!==uid||verified.data?.session?.user?.id!==uid||S.session?.user.id!==uid)throw Error('Account session changed. Sign in again.');
+ check(await db.auth.updateUser({password:v.new_password,current_password:v.current_password}));
+}
+function settings(){return '<div class="sectionhead settings-intro"><div><h1>Settings</h1><p class="muted">Make the workspace work for you.</p></div></div><div class="panel account-panel"><div class="account-avatar">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</div><div><h2>'+esc(S.workspace.name)+'</h2><p class="muted">'+esc(S.session.user.email)+'</p></div><div class="actions">'+btn('Change password','changePassword','','secondary')+btn('Sign out','logout')+'</div></div>'+metaPanel()+taxonomyPanel('series')+taxonomyPanel('categories')+taxonomyPanel('affiliate_platforms')+approvalsPanel()}
 const iconPaths={analytics:'<path d="M4 3v17h17M8 15l4-5 4 2 5-7M17 5h4v4"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',reels:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="m3 7 3-4 15 0-3 4M8 3 5 7m9-4-3 4m3 7-5 3v-6z"/>',link:'<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/>',empty:'<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 10h8m-8 4h5"/>',series:'<rect x="5" y="6" width="15" height="14" rx="2"/><path d="M3 16V4h14m-6 6 5 3-5 3z"/>',category:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'};
 function uiIcon(k){return '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconPaths[k]||iconPaths.empty)+'</svg>'}
 
@@ -269,7 +289,11 @@ try{
  else if(S.mode==='reset'){check(await db.auth.resetPasswordForEmail(email,{redirectTo}));toast('If the account exists, check your email for a reset link.')}
  else if(S.mode==='signup'){const data=check(await db.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}}));if(!data.session){S.mode='login';auth();toast('Check your email to confirm your account.')}}
  else {const result=check(await db.auth.signInWithPassword({email,password}));if(!result.session)throw Error('Sign-in did not return a session.');if(!S.session){S.session=result.session;authRevision++;authReady=true;await load()}if(!storageAvailable())toast('Browser storage is unavailable. Your login may not survive a refresh.',true);}
- }else if(form.id==='instagramform'){
+ }else if(form.id==='passwordform'){
+  const errorBox=form.querySelector('#password-form-error');if(errorBox)errorBox.textContent='';
+  try{await updateAccountPassword(v);form.reset();modal.close();toast('Password updated successfully.');}
+  catch(err){if(errorBox)errorBox.textContent=err?.message||'Could not update password.';form.querySelector('[name=current_password]').value='';fail(err);}
+  }else if(form.id==='instagramform'){
  if(!S.isAdmin)throw Error('Administrator access required.');
  const followers=Number(v.followers),following=v.following===''?null:Number(v.following);
  const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=10000000000;
@@ -292,10 +316,11 @@ try{
  else if(form.id==='taxonomyform'){const name=v.name.trim(),table=v.table,info=taxonomyInfo[table];if(!info||!name||name.length>80)throw Error('Enter a valid name (up to 80 characters).');if(info.items().some(r=>r.id!==id&&r.name.toLowerCase()===name.toLowerCase()))throw Error('This name already exists.');await write(table,id,{name});modal.close();await load();toast(id?'Updated':'Added')}
 }catch(err){fail(err)}finally{S.busy=false;if(submit)submit.disabled=false}});
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.query=e.target.value;refreshResults()}});
-document.addEventListener('change',e=>{if(e.target.id==='filter'){S.filter=e.target.value;refreshResults()}});
+document.addEventListener('change',e=>{if(e.target.id==='filter'){S.filter=e.target.value;refreshResults()}else if(e.target.id==='show-account-passwords'){const form=e.target.closest('#passwordform');form?.querySelectorAll('input[autocomplete$="password"]').forEach(input=>input.type=e.target.checked?'text':'password')}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,id=b.dataset.id;try{
  if(a==='authmode'){S.mode=id;auth()}else if(a==='logout'){check(await db.auth.signOut());S.recovery=false;S.mode='login';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close();auth()}
  else if(a==='reload')await load();
+ else if(a==='changePassword')passwordForm();
  else if(a==='manualInstagram')manualInstagramForm();
  else if(a==='connectMeta')await startMeta();
  else if(a==='verifyMeta')await verifyMeta();
@@ -345,6 +370,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  }
  }catch(err){fail(err)}});
 modal.addEventListener('cancel',e=>{if(S.busy)e.preventDefault()});
+modal.addEventListener('close',()=>{modal.querySelector('#passwordform')?.reset();});
 if(!db){root.innerHTML='<main class="auth"><h1>Unable to start HRD Studio</h1><p>Refresh to reload the Supabase connection.</p></main>'}
 else{
  db.auth.onAuthStateChange((event,session)=>{
