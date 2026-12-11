@@ -1,0 +1,43 @@
+const SUPABASE=Deno.env.get('SUPABASE_URL')||'';
+const KEY=JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS')||'{}').default||Deno.env.get('SUPABASE_ANON_KEY')||'';
+const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
+const json=(status,data)=>new Response(JSON.stringify(data),{status,headers:{...cors,'Content-Type':'application/json'}});
+const ACTOR='https://api.apify.com/v2/acts/apify~instagram-profile-scraper/run-sync-get-dataset-items?timeout=45&maxTotalChargeUsd=0.05&limit=1';
+const day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const validCount=n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=10000000000;
+Deno.serve(async(req)=>{
+ if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+ const reply=(status,message)=>json(status,{error:message});
+ if(req.method!=='POST')return reply(405,'POST required.');
+ const auth=req.headers.get('Authorization');
+ if(typeof auth!=='string'||!/^Bearer [^\s]+$/.test(auth))return reply(401,'Sign in first.');
+ const body=await req.json().catch(()=>null);
+ const w=body?.workspace_id;
+ if(typeof w!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(w))return reply(400,'Invalid workspace.');
+ const headers={apikey:KEY,Authorization:auth,'Content-Type':'application/json'};
+ const rest=(path,init={})=>fetch(SUPABASE+'/rest/v1/'+path,{...init,headers:{...headers,...init.headers},signal:AbortSignal.timeout(10000)});
+ try{
+  const user=await fetch(SUPABASE+'/auth/v1/user',{headers,signal:AbortSignal.timeout(10000)});
+  if(!user.ok)return reply(401,'Your session has expired. Sign in again.');
+  const u=await user.json();
+  const a=await rest('workspace_admins?select=user_id&workspace_id=eq.'+w+'&user_id=eq.'+encodeURIComponent(u.id));
+  if(!a.ok)return reply(503,'Could not verify workspace access.');
+  if(!(await a.json()).length)return reply(403,'Only a workspace administrator can fetch counts.');
+  const token=Deno.env.get('APIFY_TOKEN');
+  const username=(Deno.env.get('INSTAGRAM_USERNAME')||'').trim().replace(/^@/,'');
+  if(!token||!/^[-a-zA-Z0-9_.]{1,30}$/.test(username))return reply(503,'Configure APIFY_TOKEN and INSTAGRAM_USERNAME in Supabase Edge Function Secrets first.');
+  const today=day();
+  const lock=await rest('instagram_fetch_attempts',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({workspace_id:w,attempt_date:today})});
+  if(lock.status===409)return reply(429,'The daily fetch has already been attempted. You can still enter the count manually.');
+  if(!lock.ok)return reply(503,'Could not reserve a daily fetch.');
+  const run=await fetch(ACTOR,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({usernames:[username],includeAboutSection:false}),signal:AbortSignal.timeout(50000)});
+  if(!run.ok)return reply(502,'Apify could not retrieve the profile. Enter the count manually today.');
+  const rows=await run.json();
+  const row=Array.isArray(rows)?rows.find(r=>String(r?.username||'').toLowerCase()===username.toLowerCase()&&validCount(r.followersCount)):null;
+  if(!row)return reply(502,'Apify did not return a verified count for the configured profile.');
+  const snapshot={workspace_id:w,snapshot_date:today,followers:row.followersCount,following:validCount(row.followsCount)?row.followsCount:null,source:'apify',recorded_at:new Date().toISOString()};
+  const saved=await rest('instagram_snapshots?on_conflict=workspace_id,snapshot_date',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify(snapshot)});
+  if(!saved.ok)return reply(502,'Count fetched but saving failed. Enter it manually.');
+  return json(200,{snapshot:(await saved.json())[0]});
+ }catch(e){return reply(502,'Could not complete the fetch. You can still enter the count manually.')}
+});
