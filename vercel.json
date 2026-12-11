@@ -39,7 +39,7 @@
   "rewrites": [
     {
       "source": "/meta-connect",
-      "destination": "/index.html"
+      "destination": "/"
     }
   ]
 }
