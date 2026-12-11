@@ -2,9 +2,9 @@
 'use strict';
 const root=document.getElementById('app'), modal=document.getElementById('modal');
 const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],joins:[],tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
+const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
 let authReady=false, authRevision=0, authInitPending=null;
-function clearWorkspace(){S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close()}
+function clearWorkspace(){S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close()}
 function storageAvailable(){try{const k='hrd-storage-test';localStorage.setItem(k,'1');localStorage.removeItem(k);return true}catch{return false}}
 function showSessionError(error){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not restore session</h1><p>'+esc(error?.message||'Check your connection and try again.')+'</p>'+btn('Retry','restoreSession','','primary')+'</div></main>'}
 const statuses={idea:'Idea',researching:'Researching',script_ready:'Script ready',shooting:'Shooting',editing:'Editing',ready_to_publish:'Ready to publish',published:'Published'};
@@ -43,6 +43,8 @@ async function load(){
  const results=await Promise.all(tables.map(t=>db.from(t).select('*').eq('workspace_id',w)));
  if(S.session?.user.id!==uid||authRevision!==revision)return;
  [S.reels,S.links,S.categories,S.series,S.joins]=results.map(check);
+ await loadApprovals(w,uid,revision);
+ if(S.session?.user.id!==uid||authRevision!==revision)return;
  S.reels.sort((a,b)=>b.updated_at.localeCompare(a.updated_at)); S.links.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
  S.categories.sort((a,b)=>a.name.localeCompare(b.name));S.series.sort((a,b)=>a.name.localeCompare(b.name));render();
  }catch(e){if(S.session?.user.id!==uid||authRevision!==revision)return;root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not load workspace</h1><p>'+esc(e.message)+'</p>'+btn('Retry','reload')+btn('Sign out','logout')+'</div></main>';fail(e)}
@@ -63,7 +65,25 @@ function dashboard(){
 function reels(){let list=S.reels.filter(r=>(S.filter==='all'||r.status===S.filter)&&[r.title,r.hook,r.script,cat(r),ser(r)].some(v=>matching(v,S.query)));return '<div class="sectionhead"><div><h1>Reel ideas</h1><p class="muted">From inspiration to publication.</p></div>'+btn('+ Add reel','newReel','','primary')+'</div><div class="toolbar"><input id="search" placeholder="Search ideas, scripts, categories…" value="'+esc(S.query)+'"><select id="filter">'+opts({all:'All statuses',...statuses},S.filter)+'</select>'+btn(S.board?'List view':'Board view','toggleBoard')+'</div><div id="results">'+(S.board?'<div class="board">'+Object.entries(statuses).filter(([k])=>S.filter==='all'||S.filter===k).map(([k,v])=>'<section><h3>'+v+' · '+list.filter(r=>r.status===k).length+'</h3>'+list.filter(r=>r.status===k).map(reelCard).join('')+btn('+ Add idea','newReel',k)+'</section>').join('')+'</div>':'<div class="cards">'+(list.map(reelCard).join('')||empty('No matching ideas'))+'</div>')+'</div>'}
 function links(){let list=S.links.filter(l=>(S.filter==='all'||String(l.platform).toLowerCase()===S.filter.toLowerCase())&&[l.product_name,l.platform,l.affiliate_url].some(v=>matching(v,S.query)));return '<div class="sectionhead"><div><h1>Affiliate links</h1><p class="muted">Your products, organized.</p></div>'+btn('+ Add link','newLink','','primary')+'</div><div class="toolbar"><input id="search" placeholder="Search products or links…" value="'+esc(S.query)+'"><select id="filter" aria-label="Filter by platform">'+opts({all:'All platforms',Flipkart:'Flipkart',Myntra:'Myntra'},S.filter)+'</select></div><div id="results" class="cards">'+(list.map(linkCard).join('')||empty('No matching links'))+'</div>'}
 function calendar(){let m=S.month,y=m.getFullYear(),mo=m.getMonth(),first=new Date(y,mo,1),offset=(first.getDay()+6)%7,count=new Date(y,mo+1,0).getDate();let cells=Array.from({length:Math.ceil((offset+count)/7)*7},(_,i)=>{let d=i-offset+1;if(d<1||d>count)return '<div class="day blank"></div>';let k=dateKey(new Date(y,mo,d)),rs=S.reels.filter(r=>r.publish_date===k);return '<button class="day '+(k===today()?'today':'')+'" data-action="date" data-id="'+k+'"><strong>'+d+'</strong>'+(rs.length?'<span class="dots">'+rs.length+' reel'+(rs.length===1?'':'s')+'</span>':'')+'</button>'}).join('');let list=S.reels.filter(r=>r.publish_date?.startsWith(dateKey(first).slice(0,7))).sort((a,b)=>a.publish_date.localeCompare(b.publish_date));return '<div class="sectionhead"><div><h1>Content calendar</h1><p class="muted">Schedule your publishing dates.</p></div>'+btn('+ Add reel','newReel','','primary')+'</div><div class="panel"><div class="sectionhead">'+btn('‹','month','-1')+'<h2>'+esc(m.toLocaleDateString('en-IN',{month:'long',year:'numeric'}))+'</h2>'+btn('›','month','1')+'</div><div class="calendar">'+['M','T','W','T','F','S','S'].map(x=>'<span class="weekday">'+x+'</span>').join('')+cells+'</div></div><div class="sectionhead"><h2>This month</h2></div><div class="cards">'+(list.map(reelCard).join('')||empty('No planned reels this month'))+'</div>'}
-function settings(){return '<div class="sectionhead"><h1>Settings</h1></div><div class="panel"><h2>Workspace</h2><p>'+esc(S.workspace.name)+'</p><p class="muted">'+esc(S.session.user.email)+'</p>'+btn('Sign out','logout')+'</div><div class="panel"><div class="sectionhead"><h2>Categories</h2>'+btn('+ Add','taxonomy','categories')+'</div><div class="chips">'+S.categories.map(x=>pill(x.name)).join('')+'</div></div><div class="panel"><div class="sectionhead"><h2>Series</h2>'+btn('+ Add','taxonomy','series')+'</div><div class="chips">'+S.series.map(x=>pill(x.name)).join('')+'</div></div>'}
+async function loadApprovals(w,uid,revision){
+ const current=()=>S.session?.user.id===uid&&authRevision===revision&&S.workspace?.id===w;
+ try{
+ const rows=check(await db.from('workspace_admins').select('user_id').eq('workspace_id',w).eq('user_id',uid));
+ if(!current())return;
+ S.isAdmin=rows.length>0;S.requests=[];S.members=[];S.adminError='';
+ if(!S.isAdmin)return;
+ const [r,m]=await Promise.all([db.from('workspace_access_requests').select('user_id,email,email_confirmed,registered_at').eq('workspace_id',w).order('registered_at',{ascending:false}),db.from('workspace_members').select('user_id').eq('workspace_id',w)]);
+ if(!current())return;
+ S.requests=check(r);S.members=check(m).map(x=>x.user_id);
+ }catch(e){if(current()){S.adminError=e.message;S.requests=[];S.members=[];}}
+}
+function approvalsPanel(){
+ if(!S.isAdmin&&!S.adminError)return '';
+ const pending=S.requests.filter(r=>!S.members.includes(r.user_id)), approved=S.requests.filter(r=>S.members.includes(r.user_id));
+ const userRow=(r,granted)=>'<div style="border-top:1px solid var(--line);padding:14px 0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div style="min-width:0;flex:1 1 190px"><strong style="overflow-wrap:anywhere">'+esc(r.email)+'</strong><p class="meta">'+(granted?(r.user_id===S.session.user.id?'Administrator · Approved':'Approved member'):(r.email_confirmed?'Email verified · Pending approval':'Email verification pending'))+'</p></div>'+(granted?pill('Approved','published'):r.email_confirmed?btn('Approve','approveUser',r.user_id,'primary'):pill('Not verified','researching'))+'</div>';
+ return '<div class="panel"><div class="sectionhead"><div><h2>User approvals</h2><p class="muted">Manage who can access your workspace.</p></div>'+btn('Refresh','reload')+'</div>'+(S.adminError?'<p class="muted">'+esc(S.adminError)+'</p>':'<h3>Pending requests ('+pending.length+')</h3>'+(pending.map(r=>userRow(r,false)).join('')||'<p class="muted">No pending requests.</p>')+'<h3 style="margin-top:16px">Approved users ('+approved.length+')</h3>'+approved.map(r=>userRow(r,true)).join(''))+'</div>';
+}
+function settings(){return '<div class="sectionhead"><h1>Settings</h1></div><div class="panel"><h2>Workspace</h2><p>'+esc(S.workspace.name)+'</p><p class="muted">'+esc(S.session.user.email)+'</p>'+btn('Sign out','logout')+'</div><div class="panel"><div class="sectionhead"><h2>Categories</h2>'+btn('+ Add','taxonomy','categories')+'</div><div class="chips">'+S.categories.map(x=>pill(x.name)).join('')+'</div></div><div class="panel"><div class="sectionhead"><h2>Series</h2>'+btn('+ Add','taxonomy','series')+'</div><div class="chips">'+S.series.map(x=>pill(x.name)).join('')+'</div></div>'+approvalsPanel()}
 const navs=[['Dashboard','⌂'],['Reel ideas','▤'],['Affiliate links','↗'],['Calendar','▦'],['Settings','⚙']];
 function render(){if(!S.workspace)return;root.innerHTML='<div class="layout"><aside>'+brand+'<nav>'+navs.map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+i+'</span>'+t+'</button>').join('')+'</nav><div class="sidebarfoot"><small>CREATOR WORKSPACE</small><p>'+esc(S.workspace.name)+'</p></div></aside><main class="main"><header><div class="mobilebrand">'+brand+'</div><span class="desktoplabel">ContentManager / '+esc(S.tab)+'</span><button class="avatar" title="Settings" data-action="nav" data-id="Settings">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</button></header><div class="content">'+({Dashboard:dashboard,'Reel ideas':reels,'Affiliate links':links,Calendar:calendar,Settings:settings}[S.tab]||dashboard)()+'</div></main><nav class="bottom">'+navs.map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+i+'</span><small>'+({Dashboard:'Home','Reel ideas':'Reels','Affiliate links':'Links',Calendar:'Calendar',Settings:'Settings'}[t])+'</small></button>').join('')+'</nav></div>'}
 function refreshResults(){const temp=document.createElement('div');temp.innerHTML=S.tab==='Reel ideas'?reels():links();document.getElementById('results')?.replaceWith(temp.querySelector('#results'))}
@@ -89,6 +109,15 @@ document.addEventListener('change',e=>{if(e.target.id==='filter'){S.filter=e.tar
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,id=b.dataset.id;try{
  if(a==='authmode'){S.mode=id;auth()}else if(a==='logout'){check(await db.auth.signOut());S.recovery=false;S.mode='login';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close();auth()}
  else if(a==='reload')await load();
+ else if(a==='approveUser'){
+  if(!S.isAdmin||S.busy)return;
+  const request=S.requests.find(r=>r.user_id===id&&r.email_confirmed&&!S.members.includes(id));
+  if(!request)throw Error('Request is no longer pending or email is not verified.');
+  if(!confirm('Grant '+request.email+' access to all workspace content?'))return;
+  S.busy=true;b.disabled=true;
+  try{check(await db.from('workspace_members').insert({workspace_id:S.workspace.id,user_id:request.user_id}).select('user_id').single());await load();toast('User approved');}
+  finally{S.busy=false;b.disabled=false;}
+ }
  else if(a==='restoreSession')await restoreSession();
  else if(a==='nav'){S.tab=id;S.query='';S.filter='all';render();window.scrollTo(0,0)}
  else if(a==='toggleBoard'){S.board=!S.board;render()}
