@@ -161,7 +161,7 @@ async function verifyMeta(){
   S.metaVerification=e.message;fail(e);
  }finally{S.busy=false;if(S.workspace?.id===w&&S.session?.user.id===uid)render();}
 }
-function metaPanel(){return S.isAdmin?'<div class="panel"><h2>Instagram connection</h2><p class="muted">Verify your saved Meta connection and compare follower counts. Apify remains the active analytics source.</p><p aria-live="polite" class="meta">'+esc(S.metaVerification||'Use Verify Instagram to check an existing authorization.')+'</p><div class="actions">'+btn('Verify Instagram','verifyMeta','','primary')+btn('Connect Instagram with Meta','connectMeta','','secondary')+'</div></div>':''}
+function metaPanel(){return S.isAdmin?'<div class="panel"><h2>Instagram connection</h2><p class="muted">Verify your saved Meta connection. Connected accounts use Meta for analytics; Apify is used only when no Meta connection exists.</p><p aria-live="polite" class="meta">'+esc(S.metaVerification||'Use Verify Instagram to check an existing authorization.')+'</p><div class="actions">'+btn('Verify Instagram','verifyMeta','','primary')+btn('Connect Instagram with Meta','connectMeta','','secondary')+'</div></div>':''}
 function settings(){return '<div class="sectionhead settings-intro"><div><h1>Settings</h1><p class="muted">Make the workspace work for you.</p></div></div><div class="panel account-panel"><div class="account-avatar">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</div><div><h2>'+esc(S.workspace.name)+'</h2><p class="muted">'+esc(S.session.user.email)+'</p></div>'+btn('Sign out','logout')+'</div>'+metaPanel()+taxonomyPanel('series')+taxonomyPanel('categories')+taxonomyPanel('affiliate_platforms')+approvalsPanel()}
 const iconPaths={analytics:'<path d="M4 3v17h17M8 15l4-5 4 2 5-7M17 5h4v4"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',reels:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="m3 7 3-4 15 0-3 4M8 3 5 7m9-4-3 4m3 7-5 3v-6z"/>',link:'<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/>',empty:'<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 10h8m-8 4h5"/>',series:'<rect x="5" y="6" width="15" height="14" rx="2"/><path d="M3 16V4h14m-6 6 5 3-5 3z"/>',category:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'};
 function uiIcon(k){return '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconPaths[k]||iconPaths.empty)+'</svg>'}
@@ -189,6 +189,7 @@ function chartFor(rows){
  const points=vals.map((v,i)=>x(i).toFixed(2)+','+y(v).toFixed(2)).join(' ');
  return '<div class="growth-chart"><div class="chart-ticks"><span>'+countFormat(max)+'</span><span>'+countFormat(min)+'</span></div><div class="chart-plot"><svg viewBox="0 0 320 140" preserveAspectRatio="none" role="img" aria-label="Follower history line chart"><path d="M16 12H304 M16 68H304 M16 124H304" stroke="#e9dfd4" stroke-dasharray="3 5" fill="none"/><polygon points="16,124 '+points+' 304,124" fill="#843e3210"/><polyline points="'+points+'" fill="none" stroke="#843e32" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(vals.length-1)+'" cy="'+y(vals[vals.length-1])+'" r="3.5" fill="#843e32"/></svg><div class="chart-dates"><span>'+esc(rows[0].snapshot_date)+'</span><span>'+esc(rows[rows.length-1].snapshot_date)+'</span></div></div></div>';
 }
+function sourceLabel(source){return source==='meta'?'Meta':source==='apify'?'Apify':source==='manual'?'Manual':'Unknown'}
 function analytics(){
  const latest=S.snapshots[0],g7=growthSince(7),g30=growthSince(30);
  const followerTotal=latest?Number(latest.followers):null;
@@ -198,10 +199,10 @@ function analytics(){
  const actions='<div class="actions">'+(S.refreshingInstagram?'<button class="primary" disabled>Refreshing…</button>':btn('Refresh count','refreshInstagram','','primary'))+(S.isAdmin?btn('Enter count','manualInstagram','','secondary'):'')+'</div><small aria-live="polite">'+esc(S.instagramNotice||(S.refreshingInstagram?'Fetching the latest follower count…':'Refreshes when Stats opens. Repeat requests within 90 seconds use the last saved count.'))+'</small>';
  const last30=new Date((latest?.snapshot_date||indiaDay())+'T00:00:00Z');last30.setUTCDate(last30.getUTCDate()-30);
  const recent=S.snapshots.filter(r=>r.snapshot_date>=last30.toISOString().slice(0,10)).slice().reverse();
- const history=S.snapshots.slice(0,30).map(r=>'<div class="analytics-row"><div><strong>'+esc(r.snapshot_date)+'</strong><small>'+esc(r.source==='apify'?'Apify':'Manual')+'</small></div><strong>'+countFormat(r.followers)+'</strong></div>').join('');
+ const history=S.snapshots.slice(0,30).map(r=>'<div class="analytics-row"><div><strong>'+esc(r.snapshot_date)+'</strong><small>'+esc(sourceLabel(r.source))+'</small></div><strong>'+countFormat(r.followers)+'</strong></div>').join('');
  return '<div class="sectionhead"><div><h1>Instagram Analytics</h1><p class="muted">Track the growth of Hemlata Ri Duniya.</p></div></div>'+
  (S.analyticsError?'<div class="panel"><p>'+esc(S.analyticsError)+'</p>'+btn('Retry','reload')+'</div>':'')+
- '<div class="panel analytics-hero"><div class="analytics-eyebrow">INSTAGRAM · FOLLOWERS</div><div class="analytics-count">'+(latest?countFormat(latest.followers):'—')+'</div><p class="muted">'+(latest?'Last recorded '+esc(new Date(latest.recorded_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))+' IST · '+esc(latest.source==='apify'?'Apify':'Manual'):'No follower count recorded yet')+'</p>'+actions+'</div>'+
+ '<div class="panel analytics-hero"><div class="analytics-eyebrow">INSTAGRAM · FOLLOWERS</div><div class="analytics-count">'+(latest?countFormat(latest.followers):'—')+'</div><p class="muted">'+(latest?'Last recorded '+esc(new Date(latest.recorded_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))+' IST · '+esc(sourceLabel(latest.source)):'No follower count recorded yet')+'</p>'+actions+'</div>'+
  '<div class="analytics-metrics"><div class="metric"><small>7-day growth</small>'+change(g7)+'</div><div class="metric"><small>30-day growth</small>'+change(g30)+'</div></div>'+
  '<div class="panel"><h2>Follower trend · 30 days</h2>'+chartFor(recent)+'</div>'+milestoneCard+'<div class="panel analytics-history"><h2>Daily history</h2>'+(history||'<p class="muted">No snapshots yet.</p>')+'</div>';
 }
@@ -219,7 +220,7 @@ async function refreshInstagram(){
    if(!current())return;
    await loadAnalytics(w,uid,revision);
    if(!current())return;
-   S.instagramNotice=data.cached?'Showing last saved count. A refresh was attempted recently; try again after 90 seconds.':'Follower count updated from Instagram.';
+   S.instagramNotice=data.cached?'Showing last saved count. A refresh was attempted recently; try again after 90 seconds.':'Follower count updated via '+sourceLabel(data.snapshot?.source)+'.';
  }catch(e){if(current())S.instagramNotice='Refresh failed: '+e.message+'. Showing the last recorded count if available.'}
  finally{if(current()){S.refreshingInstagram=false;if(S.tab==='Analytics')render()}}
 }
