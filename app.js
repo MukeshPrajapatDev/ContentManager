@@ -10,7 +10,7 @@ if(location.pathname.replace(/\/$/,'')==='/meta-connect'){
 const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],snapshots:[],analyticsError:'',refreshingInstagram:false,instagramNotice:'',joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
 let authReady=false, authRevision=0, authInitPending=null;
-function clearWorkspace(){S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
+function clearWorkspace(){S.webhookStatus='';S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
 function storageAvailable(){try{const k='hrd-storage-test';localStorage.setItem(k,'1');localStorage.removeItem(k);return true}catch{return false}}
 function showSessionError(error){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not restore session</h1><p>'+esc(error?.message||'Check your connection and try again.')+'</p>'+btn('Retry','restoreSession','','primary')+'</div></main>'}
 const statuses={idea:'Idea',researching:'Researching',script_ready:'Script ready',shooting:'Shooting',editing:'Editing',ready_to_publish:'Ready to publish',published:'Published'};
@@ -176,7 +176,19 @@ async function syncInstagramReels(){
  }catch(e){if(S.workspace?.id===w&&S.session?.user.id===uid){S.reelSyncStatus=e.message;fail(e)}}
  finally{S.syncingReels=false;if(S.workspace?.id===w&&S.session?.user.id===uid)render()}
 }
-function metaPanel(){return S.isAdmin?'<div class="panel"><h2>Instagram connection</h2><p class="muted">Verify your saved Meta connection. Connected accounts use Meta for analytics; Apify is used only when no Meta connection exists.</p><p aria-live="polite" class="meta">'+esc(S.metaVerification||'Use Verify Instagram to check an existing authorization.')+'</p><div class="actions">'+btn('Verify Instagram','verifyMeta','','primary')+btn('Connect Instagram with Meta','connectMeta','','secondary')+'</div><h3>Portfolio reels</h3><p class="meta" aria-live="polite">'+esc(S.reelSyncStatus||'Sync reel views and links to the public portfolio.')+'</p>'+(S.syncingReels?'<button disabled>Syncing…</button>':btn('Sync Instagram reels','syncInstagramReels','','primary'))+'</div>':''}
+async function subscribeInstagramWebhook(){
+ if(!S.isAdmin||!S.workspace||S.subscribingWebhook)return;
+ const w=S.workspace.id,uid=S.session?.user.id;
+ S.subscribingWebhook=true;S.webhookStatus='Checking linked Facebook Page subscription…';render();
+ try{
+  const data=await metaRequest({action:'subscribe_webhook',workspace_id:w});
+  if(!data.subscribed)throw Error('Meta did not confirm the subscription.');
+  if(S.workspace?.id!==w||S.session?.user.id!==uid)return;
+  S.webhookStatus='Linked Facebook Page subscription confirmed for @'+data.instagram.username+'. Live Instagram comment delivery still needs testing.';toast(S.webhookStatus);
+ }catch(e){if(S.workspace?.id===w&&S.session?.user.id===uid){S.webhookStatus=e.message;fail(e)}}
+ finally{S.subscribingWebhook=false;if(S.workspace?.id===w&&S.session?.user.id===uid)render()}
+}
+function metaPanel(){return S.isAdmin?'<div class="panel"><h2>Instagram connection</h2><p class="muted">Verify your saved Meta connection. Connected accounts use Meta for analytics; Apify is used only when no Meta connection exists.</p><p aria-live="polite" class="meta">'+esc(S.metaVerification||'Use Verify Instagram to check an existing authorization.')+'</p><div class="actions">'+btn('Verify Instagram','verifyMeta','','primary')+btn('Connect Instagram with Meta','connectMeta','','secondary')+'</div><h3>Portfolio reels</h3><p class="meta" aria-live="polite">'+esc(S.reelSyncStatus||'Sync reel views and links to the public portfolio.')+'</p>'+(S.syncingReels?'<button disabled>Syncing…</button>':btn('Sync Instagram reels','syncInstagramReels','','primary'))+'<h3>Auto DM webhook</h3><p class="meta" aria-live="polite">'+esc(S.webhookStatus||'Subscribe the linked account before testing comment delivery.')+'</p>'+(S.subscribingWebhook?'<button disabled>Subscribing…</button>':btn('Subscribe Webhook','subscribeWebhook','','primary'))+'</div>':''}
 function passwordForm(){
  if(!S.session?.user?.email||S.busy)return;
  show('Change password','<form id="passwordform"><p class="muted">Update the password for '+esc(S.session.user.email)+'. Your current password is required.</p><label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label><label>New password<input name="new_password" type="password" autocomplete="new-password" minlength="8" required></label><label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" minlength="8" required></label><small>Use at least 8 characters and choose a password you do not use elsewhere.</small><label class="check"><input type="checkbox" id="show-account-passwords"> Show passwords</label><p id="password-form-error" role="alert" class="muted"></p><div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Update password</button></div></form>');
@@ -324,6 +336,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  else if(a==='manualInstagram')manualInstagramForm();
  else if(a==='connectMeta')await startMeta();
  else if(a==='verifyMeta')await verifyMeta();
+ else if(a==='subscribeWebhook')await subscribeInstagramWebhook();
  else if(a==='syncInstagramReels')await syncInstagramReels();
  else if(a==='refreshInstagram')await refreshInstagram();
  else if(a==='approveUser'){
