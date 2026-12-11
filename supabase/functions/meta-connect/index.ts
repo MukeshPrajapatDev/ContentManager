@@ -31,6 +31,57 @@ Deno.serve(async req=>{
  if(!secret||!server)return json(503,{error:'Add META_APP_SECRET to Supabase Edge Function Secrets first.'});
  const headers={apikey:server,...(server.startsWith('eyJ')?{Authorization:'Bearer '+server}:{}),'Content-Type':'application/json'};
  const rest=(path,init={})=>fetch(url+'/rest/v1/'+path,{...init,headers:{...headers,...init.headers},signal:AbortSignal.timeout(10000)});
+
+ // Verify the existing encrypted connection without changing the active analytics provider.
+ if(body.action==='verify'){
+  const expected=(Deno.env.get('INSTAGRAM_USERNAME')||'').trim().replace(/^@/,'').toLowerCase();
+  if(!/^[a-z0-9_.]{1,30}$/.test(expected))return json(503,{error:'Configure INSTAGRAM_USERNAME in Edge Function Secrets first.'});
+  const stored=await rest('meta_connections?select=encrypted_token&workspace_id=eq.'+w+'&limit=1');
+  if(!stored.ok)return json(503,{error:'Could not read the saved Meta connection.'});
+  const row=(await stored.json())[0];
+  if(!row)return json(404,{error:'No Meta authorization saved. Connect Instagram first.'});
+  let token;
+  try{
+   const [format,iv,cipher]=String(row.encrypted_token).split(':');
+   if(format!=='v1'||!iv||!cipher)throw Error('Invalid token format');
+   const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+   const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode('hrd-meta-token-v1:'+secret)),'AES-GCM',false,['decrypt']);
+   token=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(iv),additionalData:enc.encode(w)},key,bytes(cipher)));
+  }catch(_){return json(409,{error:'Saved Meta authorization cannot be decrypted. Reconnect Instagram.'});}
+  const codes=new Set();
+  const graph=async(path,params={},credential=token)=>{
+   try{
+    const hkey=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const proof=hex(await crypto.subtle.sign('HMAC',hkey,enc.encode(credential)));
+    const endpoint=new URL('https://graph.facebook.com/'+version+'/'+path);
+    endpoint.search=new URLSearchParams({...params,appsecret_proof:proof}).toString();
+    const response=await fetch(endpoint,{headers:{Authorization:'Bearer '+credential},signal:AbortSignal.timeout(10000),redirect:'error'});
+    const data=await response.json().catch(()=>null);
+    if(!response.ok||!data||data.error){const code=Number(data?.error?.code);if(Number.isInteger(code)&&code>0)codes.add(code);return null;}
+    return data;
+   }catch(_){return null;}
+  };
+  const fields='id,username,followers_count';
+  const [assigned,pages]=await Promise.all([
+   graph('me/assigned_instagram_accounts',{fields,limit:'100'}),
+   graph('me/accounts',{fields:'id,access_token,instagram_business_account{'+fields+'}',limit:'100'})
+  ]);
+  const candidates=[];
+  for(const ig of assigned?.data||[])candidates.push({ig,credential:token});
+  for(const page of pages?.data||[])if(page.instagram_business_account)candidates.push({ig:page.instagram_business_account,credential:page.access_token||token});
+  const validId=id=>typeof id==='string'&&/^\d{1,30}$/.test(id);
+  // Some Meta configurations return only an ID; fetch the profile directly in that case.
+  const found=await Promise.all(candidates.slice(0,100).filter(({ig})=>validId(ig?.id)&&(!ig.username||String(ig.username).toLowerCase()===expected)).map(async({ig,credential})=>{
+   if(String(ig.username||'').toLowerCase()===expected&&Number.isSafeInteger(ig.followers_count)&&ig.followers_count>=0)return ig;
+   return await graph(ig.id,{fields},credential);
+  }));
+  const match=found.find(ig=>ig&&validId(ig.id)&&String(ig.username||'').toLowerCase()===expected&&Number.isSafeInteger(ig.followers_count)&&ig.followers_count>=0);
+  if(!match){
+   const detail=codes.has(190)?'The Meta token may be expired or invalid. Reconnect if needed.':'Confirm the Instagram account is assigned to the integration and the required Instagram/Page permissions are granted.';
+   return json(422,{error:'Meta could not verify @'+expected+' or read its follower count. '+detail,meta_codes:[...codes]});
+  }
+  return json(200,{connected:true,verified:true,instagram:{id:match.id,username:match.username,followers_count:match.followers_count}});
+ }
  if(body.action==='start'){
   const state=hex(crypto.getRandomValues(new Uint8Array(32)));
   const saved=await rest('meta_oauth_pending?on_conflict=workspace_id,user_id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({workspace_id:w,user_id:user.id,state_hash:await hash(state),expires_at:new Date(Date.now()+600000).toISOString()})});
