@@ -1,8 +1,12 @@
 
 'use strict';
 const root=document.getElementById('app'), modal=document.getElementById('modal');
-const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See");
+const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],joins:[],tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
+let authReady=false, authRevision=0, authInitPending=null;
+function clearWorkspace(){S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close()}
+function storageAvailable(){try{const k='hrd-storage-test';localStorage.setItem(k,'1');localStorage.removeItem(k);return true}catch{return false}}
+function showSessionError(error){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not restore session</h1><p>'+esc(error?.message||'Check your connection and try again.')+'</p>'+btn('Retry','restoreSession','','primary')+'</div></main>'}
 const statuses={idea:'Idea',researching:'Researching',script_ready:'Script ready',shooting:'Shooting',editing:'Editing',ready_to_publish:'Ready to publish',published:'Published'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(v)||0);
@@ -26,21 +30,22 @@ function auth(){
  root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<div class="ornament">✳</div><h1>'+title+'</h1><p class="muted">Your creative workspace for reels and affiliate links.</p><form id="authform">'+(m==='recover'?'':field('Email address','email','','email',true))+(m==='reset'?'': '<label>Password<input name="password" type="password" minlength="8" autocomplete="'+(m==='login'?'current-password':'new-password')+'" required></label>')+'<button class="primary wide" type="submit">'+({login:'Sign in',signup:'Create account',reset:'Send reset link',recover:'Update password'}[m])+'</button></form><div class="authlinks">'+(m==='login'?btn('Create an account','authmode','signup')+btn('Forgot password?','authmode','reset'):m==='recover'?btn('Cancel recovery','logout'):btn('Back to sign in','authmode','login'))+'</div><small>Private content · Workspace approval required</small></div></main>';
 }
 async function load(){
+ if(!authReady)return;
  if(!S.session||S.recovery){auth();return}
- const uid=S.session.user.id;
+ const uid=S.session.user.id, revision=authRevision;
  try{
  const ws=check(await db.from('workspaces').select('id,name').order('created_at').limit(1));
- if(S.session?.user.id!==uid)return;
+ if(S.session?.user.id!==uid||authRevision!==revision)return;
  S.workspace=ws[0]||null;
  if(!S.workspace){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Access pending</h1><p>Your account is registered as <strong>'+esc(S.session.user.email)+'</strong>. Ask the workspace administrator to grant access.</p><div class="actions">'+btn('Check access','reload','', 'primary')+btn('Sign out','logout')+'</div></div></main>';return}
  const w=S.workspace.id;
  const tables=['reel_ideas','affiliate_links','categories','series','reel_affiliates'];
  const results=await Promise.all(tables.map(t=>db.from(t).select('*').eq('workspace_id',w)));
- if(S.session?.user.id!==uid)return;
+ if(S.session?.user.id!==uid||authRevision!==revision)return;
  [S.reels,S.links,S.categories,S.series,S.joins]=results.map(check);
  S.reels.sort((a,b)=>b.updated_at.localeCompare(a.updated_at)); S.links.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
  S.categories.sort((a,b)=>a.name.localeCompare(b.name));S.series.sort((a,b)=>a.name.localeCompare(b.name));render();
- }catch(e){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not load workspace</h1><p>'+esc(e.message)+'</p>'+btn('Retry','reload')+btn('Sign out','logout')+'</div></main>';fail(e)}
+ }catch(e){if(S.session?.user.id!==uid||authRevision!==revision)return;root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not load workspace</h1><p>'+esc(e.message)+'</p>'+btn('Retry','reload')+btn('Sign out','logout')+'</div></main>';fail(e)}
 }
 const pill=(label,kind='')=>'<span class="pill '+esc(kind)+'">'+esc(label)+'</span>';
 const cat=r=>S.categories.find(c=>c.id===r.category_id)?.name||'Uncategorized';
@@ -73,7 +78,7 @@ try{
  if(S.recovery){check(await db.auth.updateUser({password}));S.recovery=false;toast('Password updated');await load()}
  else if(S.mode==='reset'){check(await db.auth.resetPasswordForEmail(email,{redirectTo}));toast('If the account exists, check your email for a reset link.')}
  else if(S.mode==='signup'){const data=check(await db.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}}));if(!data.session){S.mode='login';auth();toast('Check your email to confirm your account.')}}
- else check(await db.auth.signInWithPassword({email,password}));
+ else {const result=check(await db.auth.signInWithPassword({email,password}));if(!result.session)throw Error('Sign-in did not return a session.');if(!S.session){S.session=result.session;authRevision++;authReady=true;await load()}if(!storageAvailable())toast('Browser storage is unavailable. Your login may not survive a refresh.',true);}
  }else if(form.id==='reelform'){const ids=fd.getAll('affiliate');delete v.affiliate;v.title=v.title.trim();if(!v.title)throw Error('Enter a title.');v.reference_urls=v.reference_urls.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);validateUrls([...v.reference_urls,v.instagram_url,v.youtube_url]);for(const k of ['category_id','series_id','publish_date','instagram_url','youtube_url'])v[k]=v[k]||null;
  const reelId=await write('reel_ideas',id,v);const prev=S.joins.filter(j=>j.reel_id===reelId).map(j=>j.affiliate_id);const add=ids.filter(x=>!prev.includes(x)),remove=prev.filter(x=>!ids.includes(x));try{if(add.length)check(await db.from('reel_affiliates').insert(add.map(x=>({workspace_id:S.workspace.id,reel_id:reelId,affiliate_id:x}))));if(remove.length)check(await db.from('reel_affiliates').delete().eq('workspace_id',S.workspace.id).eq('reel_id',reelId).in('affiliate_id',remove));}catch(err){modal.close();await load();throw Error('Reel saved, but some affiliate associations could not be updated: '+err.message)}modal.close();await load();toast('Reel saved');
  }else if(form.id==='linkform'){v.product_name=v.product_name.trim();v.affiliate_url=v.affiliate_url.trim();if(!v.product_name)throw Error('Enter a product name.');if(!safeUrl(v.affiliate_url))throw Error('Enter a valid http or https link.');if(!['Flipkart','Myntra'].includes(v.platform))throw Error('Select Flipkart or Myntra.');await write('affiliate_links',id,v);modal.close();await load();toast('Affiliate link saved')}
@@ -84,6 +89,7 @@ document.addEventListener('change',e=>{if(e.target.id==='filter'){S.filter=e.tar
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,id=b.dataset.id;try{
  if(a==='authmode'){S.mode=id;auth()}else if(a==='logout'){check(await db.auth.signOut());S.recovery=false;S.mode='login';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close();auth()}
  else if(a==='reload')await load();
+ else if(a==='restoreSession')await restoreSession();
  else if(a==='nav'){S.tab=id;S.query='';S.filter='all';render();window.scrollTo(0,0)}
  else if(a==='toggleBoard'){S.board=!S.board;render()}
  else if(a==='newReel')reelForm('',id);else if(a==='editReel')reelForm(id);
@@ -97,4 +103,28 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  }catch(err){fail(err)}});
 modal.addEventListener('cancel',e=>{if(S.busy)e.preventDefault()});
 if(!db){root.innerHTML='<main class="auth"><h1>Unable to start HRD Studio</h1><p>Refresh to reload the Supabase connection.</p></main>'}
-else{db.auth.onAuthStateChange((event,session)=>{const prev=S.session?.user.id;S.session=session;if(event==='PASSWORD_RECOVERY'){S.recovery=true;setTimeout(auth,0);return}if(event==='SIGNED_OUT'){S.workspace=null;S.recovery=false;S.mode='login';setTimeout(auth,0);return}if(event==='INITIAL_SESSION'||prev!==session?.user.id)setTimeout(load,0)});}
+else{
+ db.auth.onAuthStateChange((event,session)=>{
+  const previous=S.session?.user.id;
+  if(event==='INITIAL_SESSION'&&!authReady){if(session)S.session=session;return}
+  if(event==='PASSWORD_RECOVERY'){authRevision++;S.session=session;S.recovery=true;authReady=true;setTimeout(auth,0);return}
+  if(event==='SIGNED_OUT'){authRevision++;S.session=null;clearWorkspace();S.recovery=false;S.mode='login';if(authReady)setTimeout(auth,0);return}
+  S.session=session;
+  if(previous!==session?.user.id){authRevision++;clearWorkspace();if(authReady)setTimeout(load,0)}
+ });
+ restoreSession();
+}
+async function restoreSession(){
+ if(authInitPending)return authInitPending;
+ authInitPending=(async()=>{
+  const revision=authRevision;
+  try{
+   const result=check(await db.auth.getSession());
+   if(authRevision===revision)S.session=result.session;
+   authReady=true;
+   if(S.recovery)auth();else await load();
+   if(!storageAvailable())toast('Browser storage is unavailable. Login may not persist after refresh.',true);
+  }catch(e){if(authRevision===revision){showSessionError(e)}}
+ })();
+ try{await authInitPending}finally{authInitPending=null}
+}
