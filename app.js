@@ -2,9 +2,9 @@
 'use strict';
 const root=document.getElementById('app'), modal=document.getElementById('modal');
 const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
+const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],snapshots:[],analyticsError:'',joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
 let authReady=false, authRevision=0, authInitPending=null;
-function clearWorkspace(){S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];if(modal.open)modal.close()}
+function clearWorkspace(){S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';if(modal.open)modal.close()}
 function storageAvailable(){try{const k='hrd-storage-test';localStorage.setItem(k,'1');localStorage.removeItem(k);return true}catch{return false}}
 function showSessionError(error){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not restore session</h1><p>'+esc(error?.message||'Check your connection and try again.')+'</p>'+btn('Retry','restoreSession','','primary')+'</div></main>'}
 const statuses={idea:'Idea',researching:'Researching',script_ready:'Script ready',shooting:'Shooting',editing:'Editing',ready_to_publish:'Ready to publish',published:'Published'};
@@ -64,6 +64,7 @@ async function load(){
  if(S.session?.user.id!==uid||authRevision!==revision)return;
  [S.reels,S.links,S.categories,S.series,S.joins,S.platforms]=results.map(check);S.platforms.sort((a,b)=>a.name.localeCompare(b.name));
  await loadApprovals(w,uid,revision);
+ await loadAnalytics(w,uid,revision);
  if(S.session?.user.id!==uid||authRevision!==revision)return;
  S.reels.sort((a,b)=>b.updated_at.localeCompare(a.updated_at)); S.links.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
  S.categories.sort((a,b)=>a.name.localeCompare(b.name));S.series.sort((a,b)=>a.name.localeCompare(b.name));render();
@@ -110,10 +111,54 @@ function taxonomyUsage(table,row){return table==='affiliate_platforms'?S.links.f
 function taxonomyPanel(table){const info=taxonomyInfo[table],items=info.items();return '<section class="panel manager"><div class="manager-head"><div class="manager-icon">'+uiIcon(info.icon)+'</div><div class="manager-heading"><h2>'+esc(info.plural)+'</h2><p class="meta">'+esc(info.description)+'</p></div>'+btn('+ Add','taxonomy',table,'secondary')+'</div><div class="manager-list">'+(items.map(r=>{const n=taxonomyUsage(table,r);return '<div class="manager-row"><div class="manager-name"><strong>'+esc(r.name)+'</strong><small>'+n+' '+(table==='affiliate_platforms'?(n===1?'link':'links'):(n===1?'reel':'reels'))+'</small></div><div class="actions">'+btn('Edit','editTaxonomy',table+':'+r.id)+btn('Delete','deleteTaxonomy',table+':'+r.id,'danger')+'</div></div>'}).join('')||'<p class="muted">Nothing added yet.</p>')+'</div></section>'}
 function taxonomyForm(table,id=''){const info=taxonomyInfo[table];if(!info)return;const row=info.items().find(r=>r.id===id);if(id&&!row)throw Error('Item no longer exists.');show((id?'Edit ':'Add ')+info.label.toLowerCase(),'<form id="taxonomyform" data-id="'+esc(id)+'"><input type="hidden" name="table" value="'+esc(table)+'">'+field(info.label+' name','name',row?.name||'','text',true)+'<div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save</button></div></form>');modal.querySelector('[name=name]').maxLength=80;}
 function settings(){return '<div class="sectionhead settings-intro"><div><h1>Settings</h1><p class="muted">Make the workspace work for you.</p></div></div><div class="panel account-panel"><div class="account-avatar">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</div><div><h2>'+esc(S.workspace.name)+'</h2><p class="muted">'+esc(S.session.user.email)+'</p></div>'+btn('Sign out','logout')+'</div>'+taxonomyPanel('series')+taxonomyPanel('categories')+taxonomyPanel('affiliate_platforms')+approvalsPanel()}
-const iconPaths={home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',reels:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="m3 7 3-4 15 0-3 4M8 3 5 7m9-4-3 4m3 7-5 3v-6z"/>',link:'<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/>',empty:'<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 10h8m-8 4h5"/>',series:'<rect x="5" y="6" width="15" height="14" rx="2"/><path d="M3 16V4h14m-6 6 5 3-5 3z"/>',category:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'};
+const iconPaths={analytics:'<path d="M4 3v17h17M8 15l4-5 4 2 5-7M17 5h4v4"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',reels:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="m3 7 3-4 15 0-3 4M8 3 5 7m9-4-3 4m3 7-5 3v-6z"/>',link:'<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/>',empty:'<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 10h8m-8 4h5"/>',series:'<rect x="5" y="6" width="15" height="14" rx="2"/><path d="M3 16V4h14m-6 6 5 3-5 3z"/>',category:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'};
 function uiIcon(k){return '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconPaths[k]||iconPaths.empty)+'</svg>'}
-const navs=[['Dashboard','home'],['Reel ideas','reels'],['Affiliate links','link'],['Calendar','calendar'],['Settings','settings']];
-function render(){if(!S.workspace)return;root.innerHTML='<div class="layout"><aside>'+brand+'<nav>'+navs.map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span>'+t+'</button>').join('')+'</nav><div class="sidebarfoot"><small>CREATOR WORKSPACE</small><p>'+esc(S.workspace.name)+'</p></div></aside><main class="main"><header><div class="mobilebrand">'+brand+'</div><span class="desktoplabel">ContentManager / '+esc(S.tab)+'</span><button class="avatar" title="Settings" data-action="nav" data-id="Settings">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</button></header><div class="content">'+({Dashboard:dashboard,'Reel ideas':reels,'Affiliate links':links,Calendar:calendar,Settings:settings}[S.tab]||dashboard)()+'</div></main><nav class="bottom">'+navs.map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span><small>'+({Dashboard:'Home','Reel ideas':'Reels','Affiliate links':'Links',Calendar:'Calendar',Settings:'Settings'}[t])+'</small></button>').join('')+'</nav></div>'}
+
+const indiaDay=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
+const countFormat=n=>new Intl.NumberFormat('en-IN').format(Number(n));
+async function loadAnalytics(w,uid,revision){
+ try{
+  const r=check(await db.from('instagram_snapshots').select('snapshot_date,followers,following,source,recorded_at').eq('workspace_id',w).order('snapshot_date',{ascending:false}).limit(366));
+  if(S.session?.user.id===uid&&authRevision===revision){S.snapshots=r;S.analyticsError=''}
+ }catch(e){if(S.session?.user.id===uid&&authRevision===revision){S.snapshots=[];S.analyticsError=e.message}}
+}
+function growthSince(days){
+ const current=S.snapshots[0];if(!current)return null;
+ const d=new Date(current.snapshot_date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-days);
+ const cutoff=d.toISOString().slice(0,10),old=S.snapshots.find(r=>r.snapshot_date<=cutoff);
+ return old?{change:Number(current.followers)-Number(old.followers),since:old.snapshot_date}:null;
+}
+function chartFor(rows){
+ if(rows.length<2)return '<p class="muted analytics-empty">Record at least two days to see follower growth.</p>';
+ const vals=rows.map(x=>Number(x.followers)),min=Math.min(...vals),max=Math.max(...vals);
+ const start=Date.parse(rows[0].snapshot_date),end=Date.parse(rows[rows.length-1].snapshot_date);
+ const x=i=>16+(Date.parse(rows[i].snapshot_date)-start)/Math.max(1,end-start)*288;
+ const y=v=>12+(max===min?56:(max-v)/(max-min)*112);
+ const points=vals.map((v,i)=>x(i).toFixed(2)+','+y(v).toFixed(2)).join(' ');
+ return '<div class="growth-chart"><div class="chart-ticks"><span>'+countFormat(max)+'</span><span>'+countFormat(min)+'</span></div><div class="chart-plot"><svg viewBox="0 0 320 140" preserveAspectRatio="none" role="img" aria-label="Follower history line chart"><path d="M16 12H304 M16 68H304 M16 124H304" stroke="#e9dfd4" stroke-dasharray="3 5" fill="none"/><polygon points="16,124 '+points+' 304,124" fill="#843e3210"/><polyline points="'+points+'" fill="none" stroke="#843e32" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(vals.length-1)+'" cy="'+y(vals[vals.length-1])+'" r="3.5" fill="#843e32"/></svg><div class="chart-dates"><span>'+esc(rows[0].snapshot_date)+'</span><span>'+esc(rows[rows.length-1].snapshot_date)+'</span></div></div></div>';
+}
+function analytics(){
+ const latest=S.snapshots[0],g7=growthSince(7),g30=growthSince(30);
+ const change=g=>g?'<strong class="'+(g.change>=0?'growth-positive':'growth-negative')+'">'+(g.change>0?'+':'')+countFormat(g.change)+'</strong><small>Since '+esc(g.since)+'</small>':'<strong>—</strong><small>Not enough history</small>';
+ const actions=S.isAdmin?'<div class="actions">'+btn('Fetch from Instagram','refreshInstagram','','primary')+btn('Enter count','manualInstagram','','secondary')+'</div><small>One automated fetch attempt per day (IST). Manual updates remain available.</small>':'<small>Only your workspace administrator can update counts.</small>';
+ const last30=new Date((latest?.snapshot_date||indiaDay())+'T00:00:00Z');last30.setUTCDate(last30.getUTCDate()-30);
+ const recent=S.snapshots.filter(r=>r.snapshot_date>=last30.toISOString().slice(0,10)).slice().reverse();
+ const history=S.snapshots.slice(0,30).map(r=>'<div class="analytics-row"><div><strong>'+esc(r.snapshot_date)+'</strong><small>'+esc(r.source==='apify'?'Apify':'Manual')+'</small></div><strong>'+countFormat(r.followers)+'</strong></div>').join('');
+ return '<div class="sectionhead"><div><h1>Instagram Analytics</h1><p class="muted">Track the growth of Hemlata Ri Duniya.</p></div></div>'+
+ (S.analyticsError?'<div class="panel"><p>'+esc(S.analyticsError)+'</p>'+btn('Retry','reload')+'</div>':'')+
+ '<div class="panel analytics-hero"><div class="analytics-eyebrow">INSTAGRAM · FOLLOWERS</div><div class="analytics-count">'+(latest?countFormat(latest.followers):'—')+'</div><p class="muted">'+(latest?'Last recorded '+esc(latest.snapshot_date)+' · '+esc(latest.source==='apify'?'Apify':'Manual'):'No follower count recorded yet')+'</p>'+actions+'</div>'+
+ '<div class="analytics-metrics"><div class="metric"><small>7-day growth</small>'+change(g7)+'</div><div class="metric"><small>30-day growth</small>'+change(g30)+'</div></div>'+
+ '<div class="panel"><h2>Follower trend · 30 days</h2>'+chartFor(recent)+'</div><div class="panel analytics-history"><h2>Daily history</h2>'+(history||'<p class="muted">No snapshots yet.</p>')+'</div>';
+}
+function manualInstagramForm(){
+ if(!S.isAdmin)return;
+ const r=S.snapshots.find(x=>x.snapshot_date===indiaDay());
+ show('Record follower count','<form id="instagramform">'+field('Date','snapshot_date',indiaDay(),'date',true)+field('Followers','followers',r?.followers??'','number',true)+field('Following (optional)','following',r?.following??'','number')+'<small>One snapshot per day. Saving again replaces that day’s count.</small><div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save snapshot</button></div></form>');
+ modal.querySelector('[name=snapshot_date]').max=indiaDay();modal.querySelectorAll('[type=number]').forEach(e=>{e.min='0';e.max='10000000000';e.step='1'});
+}
+
+const navs=[['Dashboard','home'],['Reel ideas','reels'],['Affiliate links','link'],['Calendar','calendar'],['Analytics','analytics'],['Settings','settings']];
+function render(){if(!S.workspace)return;root.innerHTML='<div class="layout"><aside>'+brand+'<nav>'+navs.map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span>'+t+'</button>').join('')+'</nav><div class="sidebarfoot"><small>CREATOR WORKSPACE</small><p>'+esc(S.workspace.name)+'</p></div></aside><main class="main"><header><div class="mobilebrand">'+brand+'</div><span class="desktoplabel">ContentManager / '+esc(S.tab)+'</span><button class="avatar" title="Settings" data-action="nav" data-id="Settings">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</button></header><div class="content">'+({Dashboard:dashboard,'Reel ideas':reels,'Affiliate links':links,Calendar:calendar,Analytics:analytics,Settings:settings}[S.tab]||dashboard)()+'</div></main><nav class="bottom">'+navs.map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span><small>'+({Dashboard:'Home','Reel ideas':'Reels','Affiliate links':'Links',Calendar:'Calendar',Analytics:'Stats',Settings:'Settings'}[t])+'</small></button>').join('')+'</nav></div>'}
 function refreshResults(){const temp=document.createElement('div');temp.innerHTML=S.tab==='Reel ideas'?reels():links();document.getElementById('results')?.replaceWith(temp.querySelector('#results'))}
 function show(title,body){modal.innerHTML='<div class="modalhead"><h2>'+esc(title)+'</h2>'+btn('✕','close')+'</div>'+body;if(!modal.open)modal.showModal()}
 function scheduleReelForm(date=''){
@@ -135,6 +180,15 @@ try{
  else if(S.mode==='reset'){check(await db.auth.resetPasswordForEmail(email,{redirectTo}));toast('If the account exists, check your email for a reset link.')}
  else if(S.mode==='signup'){const data=check(await db.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}}));if(!data.session){S.mode='login';auth();toast('Check your email to confirm your account.')}}
  else {const result=check(await db.auth.signInWithPassword({email,password}));if(!result.session)throw Error('Sign-in did not return a session.');if(!S.session){S.session=result.session;authRevision++;authReady=true;await load()}if(!storageAvailable())toast('Browser storage is unavailable. Your login may not survive a refresh.',true);}
+ }else if(form.id==='instagramform'){
+ if(!S.isAdmin)throw Error('Administrator access required.');
+ const followers=Number(v.followers),following=v.following===''?null:Number(v.following);
+ const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=10000000000;
+ if(v.followers===''||!valid(followers)||(following!==null&&!valid(following)))throw Error('Enter a valid whole-number count.');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(v.snapshot_date)||v.snapshot_date>indiaDay())throw Error('Select today or an earlier date.');
+ if(S.snapshots.some(r=>r.snapshot_date===v.snapshot_date)&&!confirm('Replace the recorded count for this date?'))return;
+ check(await db.from('instagram_snapshots').upsert({workspace_id:S.workspace.id,snapshot_date:v.snapshot_date,followers,following,source:'manual',recorded_at:new Date().toISOString()},{onConflict:'workspace_id,snapshot_date'}));
+ modal.close();await load();toast('Follower snapshot saved');
  }else if(form.id==='scheduleform'){
  const reel=S.reels.find(r=>r.id===v.reel_id&&r.status!=='published');
  if(!reel)throw Error('Select an existing unpublished reel.');
@@ -153,6 +207,19 @@ document.addEventListener('change',e=>{if(e.target.id==='filter'){S.filter=e.tar
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,id=b.dataset.id;try{
  if(a==='authmode'){S.mode=id;auth()}else if(a==='logout'){check(await db.auth.signOut());S.recovery=false;S.mode='login';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close();auth()}
  else if(a==='reload')await load();
+ else if(a==='manualInstagram')manualInstagramForm();
+ else if(a==='refreshInstagram'){
+  if(!S.isAdmin||S.busy)return;
+  if(!confirm('Fetch the current Instagram follower count using Apify? This uses your daily fetch allowance.'))return;
+  S.busy=true;b.disabled=true;const original=b.textContent;b.textContent='Fetching…';
+  try{
+   const session=check(await db.auth.getSession()).session;if(!session)throw Error('Sign in again.');
+   const response=await fetch('/api/instagram-refresh',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({workspace_id:S.workspace.id})});
+   const data=await response.json().catch(()=>({error:'Instagram refresh endpoint is unavailable.'}));
+   if(!response.ok)throw Error(data.error||'Fetch failed.');
+   await load();toast('Instagram count updated');
+  }finally{S.busy=false;b.disabled=false;b.textContent=original;}
+ }
  else if(a==='approveUser'){
   if(!S.isAdmin||S.busy)return;
   const request=S.requests.find(r=>r.user_id===id&&r.email_confirmed&&!S.members.includes(id));
