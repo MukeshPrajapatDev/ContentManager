@@ -10,7 +10,7 @@ if(location.pathname.replace(/\/$/,'')==='/meta-connect'){
 const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],snapshots:[],analyticsError:'',refreshingInstagram:false,instagramNotice:'',joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
 let authReady=false, authRevision=0, authInitPending=null;
-function clearWorkspace(){S.webhookStatus='';S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
+function clearWorkspace(){S.testMedia='';S.webhookStatus='';S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
 function storageAvailable(){try{const k='hrd-storage-test';localStorage.setItem(k,'1');localStorage.removeItem(k);return true}catch{return false}}
 function showSessionError(error){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not restore session</h1><p>'+esc(error?.message||'Check your connection and try again.')+'</p>'+btn('Retry','restoreSession','','primary')+'</div></main>'}
 const statuses={idea:'Idea',researching:'Researching',script_ready:'Script ready',shooting:'Shooting',editing:'Editing',ready_to_publish:'Ready to publish',published:'Published'};
@@ -179,16 +179,34 @@ async function syncInstagramReels(){
 async function subscribeInstagramWebhook(){
  if(!S.isAdmin||!S.workspace||S.subscribingWebhook)return;
  const w=S.workspace.id,uid=S.session?.user.id;
- S.subscribingWebhook=true;S.webhookStatus='Checking linked Facebook Page subscription…';render();
+ S.subscribingWebhook=true;S.webhookStatus='Checking Instagram subscription…';render();
  try{
   const data=await metaRequest({action:'subscribe_webhook',workspace_id:w});
   if(!data.subscribed)throw Error('Meta did not confirm the subscription.');
   if(S.workspace?.id!==w||S.session?.user.id!==uid)return;
-  S.webhookStatus='Linked Facebook Page subscription confirmed for @'+data.instagram.username+'. Live Instagram comment delivery still needs testing.';toast(S.webhookStatus);
+  S.webhookStatus='Instagram subscription accepted for @'+data.instagram.username+'. '+(data.readback_verified?'Comment subscription read-back verified.':'Comment subscription read-back not verified.')+' Live delivery still needs testing.';toast(S.webhookStatus);
  }catch(e){if(S.workspace?.id===w&&S.session?.user.id===uid){S.webhookStatus=e.message;fail(e)}}
  finally{S.subscribingWebhook=false;if(S.workspace?.id===w&&S.session?.user.id===uid)render()}
 }
-function metaPanel(){return S.isAdmin?'<div class="panel"><h2>Instagram connection</h2><p class="muted">Verify your saved Meta connection. Connected accounts use Meta for analytics; Apify is used only when no Meta connection exists.</p><p aria-live="polite" class="meta">'+esc(S.metaVerification||'Use Verify Instagram to check an existing authorization.')+'</p><div class="actions">'+btn('Verify Instagram','verifyMeta','','primary')+btn('Connect Instagram with Meta','connectMeta','','secondary')+'</div><h3>Portfolio reels</h3><p class="meta" aria-live="polite">'+esc(S.reelSyncStatus||'Sync reel views and links to the public portfolio.')+'</p>'+(S.syncingReels?'<button disabled>Syncing…</button>':btn('Sync Instagram reels','syncInstagramReels','','primary'))+'<h3>Auto DM webhook</h3><p class="meta" aria-live="polite">'+esc(S.webhookStatus||'Subscribe the linked account before testing comment delivery.')+'</p>'+(S.subscribingWebhook?'<button disabled>Subscribing…</button>':btn('Subscribe Webhook','subscribeWebhook','','primary'))+'</div>':''}
+async function autoDmTest(stage,id=''){
+ if(!S.isAdmin||!S.workspace||S.busy)return;
+ const w=S.workspace.id,uid=S.session?.user.id;
+ const same=()=>S.workspace?.id===w&&S.session?.user.id===uid&&S.isAdmin;
+ if(stage==='send'&&!confirm('Send one test private reply to @mukeshpdev for this comment?'))return;
+ S.busy=true;
+ show('Auto DM API test','<p class="muted">Contacting Instagram…</p>');
+ try{
+  const body={workspace_id:w,action:stage==='reels'?'test_reels':stage==='comments'?'test_comments':'test_private_reply'};
+  if(stage==='comments'){body.media_id=id;S.testMedia=id;}
+  if(stage==='send'){body.media_id=S.testMedia;body.comment_id=id;body.confirm=true;}
+  const data=await metaRequest(body);if(!same())return;
+  if(stage==='reels')show('Auto DM · Select reel','<p>Choose the reel containing your HRDTEST or HRDTEST2026 comment.</p><div class="cards" style="margin-top:16px">'+(data.reels||[]).map(r=>'<article class="item"><h3>'+esc(r.caption||'Untitled reel')+'</h3><small>'+esc(r.timestamp||'')+'</small>'+btn('Find test comments','testDmComments',r.id,'primary')+'</article>').join('')+'</div>');
+  else if(stage==='comments')show('Auto DM · Test comments','<p>Only recent test comments from @mukeshpdev are shown. Sending is manual.</p><div class="cards" style="margin-top:16px">'+((data.matches||[]).map(c=>'<article class="item"><h3>'+esc(c.text)+'</h3><small>@'+esc(c.username)+' · '+esc(c.timestamp)+'</small>'+btn('Send test DM','testDmSend',c.id,'primary')+'</article>').join('')||'<p>No eligible comments found. Post a fresh HRDTEST comment from @mukeshpdev on this reel and search again.</p>')+'</div>'+(data.truncated?'<p class="muted">Search limited to 500 comments.</p>':'')+'<div class="actions">'+btn('Choose another reel','testDmReels')+'</div>');
+  else show('Auto DM · Reply accepted','<p>Meta returned a message ID. Check the tester inbox and message requests to confirm receipt.</p><p class="meta">'+esc(data.message_id||'')+'</p>'+btn('Close','close'));
+ }catch(e){if(same())show('Auto DM · Test result','<p role="alert">'+esc(e.message)+'</p>'+btn('Back to reel selection','testDmReels'))}
+ finally{S.busy=false;}
+}
+function metaPanel(){return S.isAdmin?'<div class="panel"><h2>Instagram connection</h2><p class="muted">Verify your saved Meta connection. Connected accounts use Meta for analytics; Apify is used only when no Meta connection exists.</p><p aria-live="polite" class="meta">'+esc(S.metaVerification||'Use Verify Instagram to check an existing authorization.')+'</p><div class="actions">'+btn('Verify Instagram','verifyMeta','','primary')+btn('Connect Instagram with Meta','connectMeta','','secondary')+'</div><h3>Portfolio reels</h3><p class="meta" aria-live="polite">'+esc(S.reelSyncStatus||'Sync reel views and links to the public portfolio.')+'</p>'+(S.syncingReels?'<button disabled>Syncing…</button>':btn('Sync Instagram reels','syncInstagramReels','','primary'))+'<h3>Auto DM webhook</h3><p class="meta" aria-live="polite">'+esc(S.webhookStatus||'Subscribe the linked account before testing comment delivery.')+'</p>'+(S.subscribingWebhook?'<button disabled>Subscribing…</button>':btn('Subscribe Webhook','subscribeWebhook','','primary'))+'<h3>Auto DM API test</h3><p class="meta">Find your test comment and manually send one private reply. No scheduled polling or campaigns enabled.</p>'+btn('Test Auto DM','testDmReels','','primary')+'</div>':''}
 function passwordForm(){
  if(!S.session?.user?.email||S.busy)return;
  show('Change password','<form id="passwordform"><p class="muted">Update the password for '+esc(S.session.user.email)+'. Your current password is required.</p><label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label><label>New password<input name="new_password" type="password" autocomplete="new-password" minlength="8" required></label><label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" minlength="8" required></label><small>Use at least 8 characters and choose a password you do not use elsewhere.</small><label class="check"><input type="checkbox" id="show-account-passwords"> Show passwords</label><p id="password-form-error" role="alert" class="muted"></p><div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Update password</button></div></form>');
@@ -337,6 +355,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  else if(a==='connectMeta')await startMeta();
  else if(a==='verifyMeta')await verifyMeta();
  else if(a==='subscribeWebhook')await subscribeInstagramWebhook();
+ else if(a==='testDmReels')await autoDmTest('reels');
+ else if(a==='testDmComments')await autoDmTest('comments',id);
+ else if(a==='testDmSend')await autoDmTest('send',id);
  else if(a==='syncInstagramReels')await syncInstagramReels();
  else if(a==='refreshInstagram')await refreshInstagram();
  else if(a==='approveUser'){
