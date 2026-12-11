@@ -54,8 +54,9 @@ async function metaProfile(row,w,expected){
 
  // Following count is optional; do not let missing access to it block follower analytics.
  const selected=candidates.find(c=>c.ig?.id===match.id);
- const extra=await graph(match.id,{fields:'follows_count'},selected?.credential||token);
- return {followers:match.followers_count,following:validCount(extra?.follows_count)?extra.follows_count:null};
+ const [extra,media]=await Promise.all([graph(match.id,{fields:'follows_count'},selected?.credential||token),graph(match.id,{fields:'media_count'},selected?.credential||token)]);
+ const mediaCount=validCount(media?.media_count)?media.media_count:null;
+ return {followers:match.followers_count,following:validCount(extra?.follows_count)?extra.follows_count:null,media_count:mediaCount};
 }
 Deno.serve(async(req)=>{
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
@@ -89,7 +90,7 @@ Deno.serve(async(req)=>{
   const lock=await serverRest('instagram_refresh_gate?workspace_id=eq.'+w+'&next_allowed_at=lte.'+encodeURIComponent(now.toISOString()),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({next_allowed_at:next})});
   if(!lock.ok)return reply(503,'Could not reserve a refresh.');
   if(!(await lock.json()).length){
-   const previous=await rest('instagram_snapshots?workspace_id=eq.'+w+'&select=snapshot_date,followers,following,source,recorded_at&order=snapshot_date.desc&limit=1');
+   const previous=await rest('instagram_snapshots?workspace_id=eq.'+w+'&select=snapshot_date,followers,following,media_count,source,recorded_at&order=snapshot_date.desc&limit=1');
    if(!previous.ok)return reply(503,'Could not load last recorded count.');
    return json(200,{snapshot:(await previous.json())[0]||null,cached:true,message:'A recent refresh was attempted. Try again shortly.'});
   }
@@ -98,7 +99,7 @@ Deno.serve(async(req)=>{
    let profile;
    try{profile=await metaProfile(connection,w,username.toLowerCase());}catch(e){return reply(502,e instanceof Error?e.message:'Meta profile refresh failed.');}
    if(!validCount(profile.followers))return reply(502,'Meta did not return a valid follower count.');
-   snapshot={workspace_id:w,snapshot_date:today,followers:profile.followers,following:profile.following,source:'meta',recorded_at:new Date().toISOString()};
+   snapshot={workspace_id:w,snapshot_date:today,followers:profile.followers,following:profile.following,media_count:profile.media_count,source:'meta',recorded_at:new Date().toISOString()};
   }else{
   const run=await fetch(ACTOR,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({usernames:[username],includeAboutSection:false}),signal:AbortSignal.timeout(50000)});
   if(!run.ok)return reply(502,'Apify could not retrieve the profile. Enter the count manually today.');
