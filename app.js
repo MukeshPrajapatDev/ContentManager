@@ -1,6 +1,12 @@
 
 'use strict';
 const root=document.getElementById('app'), modal=document.getElementById('modal');
+let metaCallback=null;
+if(location.pathname.replace(/\/$/,'')==='/meta-connect'){
+ const params=new URLSearchParams(location.search);
+ metaCallback={code:params.get('code'),state:params.get('state'),error:params.get('error')};
+ history.replaceState(null,'','/'); 
+}
 const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],snapshots:[],analyticsError:'',refreshingInstagram:false,instagramNotice:'',joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
 let authReady=false, authRevision=0, authInitPending=null;
@@ -67,7 +73,7 @@ async function load(){
  await loadAnalytics(w,uid,revision);
  if(S.session?.user.id!==uid||authRevision!==revision)return;
  S.reels.sort((a,b)=>b.updated_at.localeCompare(a.updated_at)); S.links.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
- S.categories.sort((a,b)=>a.name.localeCompare(b.name));S.series.sort((a,b)=>a.name.localeCompare(b.name));render();
+ S.categories.sort((a,b)=>a.name.localeCompare(b.name));S.series.sort((a,b)=>a.name.localeCompare(b.name));render();if(metaCallback)void finishMeta();
  }catch(e){if(S.session?.user.id!==uid||authRevision!==revision)return;root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not load workspace</h1><p>'+esc(e.message)+'</p>'+btn('Retry','reload')+btn('Sign out','logout')+'</div></main>';fail(e)}
 }
 const pill=(label,kind='')=>'<span class="pill '+esc(kind)+'">'+esc(label)+'</span>';
@@ -110,7 +116,37 @@ function platformFilterOptions(){return '<option value="all">All platforms</opti
 function taxonomyUsage(table,row){return table==='affiliate_platforms'?S.links.filter(l=>l.platform===row.name).length:S.reels.filter(r=>r[table==='series'?'series_id':'category_id']===row.id).length}
 function taxonomyPanel(table){const info=taxonomyInfo[table],items=info.items();return '<section class="panel manager"><div class="manager-head"><div class="manager-icon">'+uiIcon(info.icon)+'</div><div class="manager-heading"><h2>'+esc(info.plural)+'</h2><p class="meta">'+esc(info.description)+'</p></div>'+btn('+ Add','taxonomy',table,'secondary')+'</div><div class="manager-list">'+(items.map(r=>{const n=taxonomyUsage(table,r);return '<div class="manager-row"><div class="manager-name"><strong>'+esc(r.name)+'</strong><small>'+n+' '+(table==='affiliate_platforms'?(n===1?'link':'links'):(n===1?'reel':'reels'))+'</small></div><div class="actions">'+btn('Edit','editTaxonomy',table+':'+r.id)+btn('Delete','deleteTaxonomy',table+':'+r.id,'danger')+'</div></div>'}).join('')||'<p class="muted">Nothing added yet.</p>')+'</div></section>'}
 function taxonomyForm(table,id=''){const info=taxonomyInfo[table];if(!info)return;const row=info.items().find(r=>r.id===id);if(id&&!row)throw Error('Item no longer exists.');show((id?'Edit ':'Add ')+info.label.toLowerCase(),'<form id="taxonomyform" data-id="'+esc(id)+'"><input type="hidden" name="table" value="'+esc(table)+'">'+field(info.label+' name','name',row?.name||'','text',true)+'<div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save</button></div></form>');modal.querySelector('[name=name]').maxLength=80;}
-function settings(){return '<div class="sectionhead settings-intro"><div><h1>Settings</h1><p class="muted">Make the workspace work for you.</p></div></div><div class="panel account-panel"><div class="account-avatar">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</div><div><h2>'+esc(S.workspace.name)+'</h2><p class="muted">'+esc(S.session.user.email)+'</p></div>'+btn('Sign out','logout')+'</div>'+taxonomyPanel('series')+taxonomyPanel('categories')+taxonomyPanel('affiliate_platforms')+approvalsPanel()}
+async function metaRequest(body){
+ const session=check(await db.auth.getSession()).session;if(!session)throw Error('Sign in again.');
+ const response=await fetch('https://vfyfznyodayjbrfvfwbm.supabase.co/functions/v1/meta-connect',{method:'POST',headers:{apikey:"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const data=await response.json().catch(()=>null);if(!response.ok||!data)throw Error(data?.error||data?.message||'Meta authorization failed (HTTP '+response.status+')');return data;
+}
+async function startMeta(){
+ if(!S.isAdmin||S.busy)return;
+ S.busy=true;
+ try{
+ const data=await metaRequest({action:'start',workspace_id:S.workspace.id});
+ const target=new URL(data.login_url);
+ if(target.protocol!=='https:'||target.hostname!=='www.facebook.com')throw Error('Unexpected Meta login URL.');
+ sessionStorage.setItem('hrd-meta-pending',JSON.stringify({workspace:S.workspace.id,state:data.state}));
+ window.location.assign(target.href);
+ }finally{S.busy=false}
+}
+async function finishMeta(){
+ if(!metaCallback||!S.workspace||!S.session)return;
+ const result=metaCallback;metaCallback=null;
+ S.tab='Settings';render();
+ try{
+ if(result.error)throw Error('Meta authorization was cancelled or denied.');
+ const saved=JSON.parse(sessionStorage.getItem('hrd-meta-pending')||'null');
+ sessionStorage.removeItem('hrd-meta-pending');
+ if(!S.isAdmin||!saved||saved.workspace!==S.workspace.id||saved.state!==result.state||!result.code)throw Error('Authorization session expired. Start again from Settings.');
+ await metaRequest({action:'exchange',workspace_id:S.workspace.id,state:result.state,code:result.code});
+ toast('Meta authorization saved. Instagram follower-count verification is still pending.');
+ }catch(e){sessionStorage.removeItem('hrd-meta-pending');fail(e)}
+}
+function metaPanel(){return S.isAdmin?'<div class="panel"><h2>Instagram connection</h2><p class="muted">Connect your official Meta account. Apify remains active until the new integration is verified.</p>'+btn('Connect Instagram with Meta','connectMeta','','primary')+'</div>':''}
+function settings(){return '<div class="sectionhead settings-intro"><div><h1>Settings</h1><p class="muted">Make the workspace work for you.</p></div></div><div class="panel account-panel"><div class="account-avatar">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</div><div><h2>'+esc(S.workspace.name)+'</h2><p class="muted">'+esc(S.session.user.email)+'</p></div>'+btn('Sign out','logout')+'</div>'+metaPanel()+taxonomyPanel('series')+taxonomyPanel('categories')+taxonomyPanel('affiliate_platforms')+approvalsPanel()}
 const iconPaths={analytics:'<path d="M4 3v17h17M8 15l4-5 4 2 5-7M17 5h4v4"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',reels:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="m3 7 3-4 15 0-3 4M8 3 5 7m9-4-3 4m3 7-5 3v-6z"/>',link:'<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/>',empty:'<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 10h8m-8 4h5"/>',series:'<rect x="5" y="6" width="15" height="14" rx="2"/><path d="M3 16V4h14m-6 6 5 3-5 3z"/>',category:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'};
 function uiIcon(k){return '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconPaths[k]||iconPaths.empty)+'</svg>'}
 
@@ -229,6 +265,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  if(a==='authmode'){S.mode=id;auth()}else if(a==='logout'){check(await db.auth.signOut());S.recovery=false;S.mode='login';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close();auth()}
  else if(a==='reload')await load();
  else if(a==='manualInstagram')manualInstagramForm();
+ else if(a==='connectMeta')await startMeta();
  else if(a==='refreshInstagram')await refreshInstagram();
  else if(a==='approveUser'){
   if(!S.isAdmin||S.busy)return;
