@@ -172,7 +172,7 @@ async function syncInstagramReels(){
   const data=await res.json().catch(()=>null);
   if(!res.ok||!data)throw Error(data?.error||'Could not sync reels.');
   if(S.workspace?.id!==w||S.session?.user.id!==uid)return;
-  S.reelSyncStatus=data.verified+' of '+data.reels+' reel view counts refreshed via Meta.';toast(S.reelSyncStatus);
+  S.reelSyncStatus=data.reels+' reels synced · '+data.verified+' view counts refreshed.'+(data.warning?' '+data.warning:'');toast(S.reelSyncStatus);
  }catch(e){if(S.workspace?.id===w&&S.session?.user.id===uid){S.reelSyncStatus=e.message;fail(e)}}
  finally{S.syncingReels=false;if(S.workspace?.id===w&&S.session?.user.id===uid)render()}
 }
