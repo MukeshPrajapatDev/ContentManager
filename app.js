@@ -2,9 +2,9 @@
 'use strict';
 const root=document.getElementById('app'), modal=document.getElementById('modal');
 const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],snapshots:[],analyticsError:'',joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
+const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],snapshots:[],analyticsError:'',refreshingInstagram:false,instagramNotice:'',joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
 let authReady=false, authRevision=0, authInitPending=null;
-function clearWorkspace(){S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';if(modal.open)modal.close()}
+function clearWorkspace(){S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
 function storageAvailable(){try{const k='hrd-storage-test';localStorage.setItem(k,'1');localStorage.removeItem(k);return true}catch{return false}}
 function showSessionError(error){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not restore session</h1><p>'+esc(error?.message||'Check your connection and try again.')+'</p>'+btn('Retry','restoreSession','','primary')+'</div></main>'}
 const statuses={idea:'Idea',researching:'Researching',script_ready:'Script ready',shooting:'Shooting',editing:'Editing',ready_to_publish:'Ready to publish',published:'Published'};
@@ -143,15 +143,33 @@ function analytics(){
  const milestone=followerTotal===null?null:(followerTotal<1000?1000:followerTotal<10000?(Math.floor(followerTotal/1000)+1)*1000:followerTotal<100000?(Math.floor(followerTotal/10000)+1)*10000:(Math.floor(followerTotal/100000)+1)*100000);
  const milestoneCard=milestone===null?'':'<div class="panel analytics-history"><div class="sectionhead" style="margin-top:0"><h2>Next milestone</h2><strong>'+countFormat(milestone)+'</strong></div><div class="pipeline"><div style="display:block"><i style="display:block"><b style="width:'+Math.min(100,followerTotal/milestone*100).toFixed(1)+'%"></b></i></div></div><p class="meta">'+countFormat(milestone-followerTotal)+' followers to go</p></div>';
  const change=g=>g?'<strong class="'+(g.change>=0?'growth-positive':'growth-negative')+'">'+(g.change>0?'+':'')+countFormat(g.change)+'</strong><small>Since '+esc(g.since)+'</small>':'<strong>—</strong><small>Not enough history</small>';
- const actions=S.isAdmin?'<div class="actions">'+btn('Fetch from Instagram','refreshInstagram','','primary')+btn('Enter count','manualInstagram','','secondary')+'</div><small>One automated fetch attempt per day (IST). Manual updates remain available.</small>':'<small>Only your workspace administrator can update counts.</small>';
+ const actions='<div class="actions">'+(S.refreshingInstagram?'<button class="primary" disabled>Refreshing…</button>':btn('Refresh count','refreshInstagram','','primary'))+(S.isAdmin?btn('Enter count','manualInstagram','','secondary'):'')+'</div><small aria-live="polite">'+esc(S.instagramNotice||(S.refreshingInstagram?'Fetching the latest follower count…':'Refreshes when Stats opens. Repeat requests within 90 seconds use the last saved count.'))+'</small>';
  const last30=new Date((latest?.snapshot_date||indiaDay())+'T00:00:00Z');last30.setUTCDate(last30.getUTCDate()-30);
  const recent=S.snapshots.filter(r=>r.snapshot_date>=last30.toISOString().slice(0,10)).slice().reverse();
  const history=S.snapshots.slice(0,30).map(r=>'<div class="analytics-row"><div><strong>'+esc(r.snapshot_date)+'</strong><small>'+esc(r.source==='apify'?'Apify':'Manual')+'</small></div><strong>'+countFormat(r.followers)+'</strong></div>').join('');
  return '<div class="sectionhead"><div><h1>Instagram Analytics</h1><p class="muted">Track the growth of Hemlata Ri Duniya.</p></div></div>'+
  (S.analyticsError?'<div class="panel"><p>'+esc(S.analyticsError)+'</p>'+btn('Retry','reload')+'</div>':'')+
- '<div class="panel analytics-hero"><div class="analytics-eyebrow">INSTAGRAM · FOLLOWERS</div><div class="analytics-count">'+(latest?countFormat(latest.followers):'—')+'</div><p class="muted">'+(latest?'Last recorded '+esc(latest.snapshot_date)+' · '+esc(latest.source==='apify'?'Apify':'Manual'):'No follower count recorded yet')+'</p>'+actions+'</div>'+
+ '<div class="panel analytics-hero"><div class="analytics-eyebrow">INSTAGRAM · FOLLOWERS</div><div class="analytics-count">'+(latest?countFormat(latest.followers):'—')+'</div><p class="muted">'+(latest?'Last recorded '+esc(new Date(latest.recorded_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))+' IST · '+esc(latest.source==='apify'?'Apify':'Manual'):'No follower count recorded yet')+'</p>'+actions+'</div>'+
  '<div class="analytics-metrics"><div class="metric"><small>7-day growth</small>'+change(g7)+'</div><div class="metric"><small>30-day growth</small>'+change(g30)+'</div></div>'+
  '<div class="panel"><h2>Follower trend · 30 days</h2>'+chartFor(recent)+'</div>'+milestoneCard+'<div class="panel analytics-history"><h2>Daily history</h2>'+(history||'<p class="muted">No snapshots yet.</p>')+'</div>';
+}
+async function refreshInstagram(){
+ if(!S.session||!S.workspace||S.refreshingInstagram)return;
+ const w=S.workspace.id,uid=S.session.user.id,revision=authRevision;
+ const current=()=>S.session?.user.id===uid&&S.workspace?.id===w&&authRevision===revision;
+ S.refreshingInstagram=true;S.instagramNotice='Fetching the latest follower count…';if(S.tab==='Analytics')render();
+ try{
+   const session=check(await db.auth.getSession()).session;
+   if(!session||!current())return;
+   const response=await fetch('https://vfyfznyodayjbrfvfwbm.supabase.co/functions/v1/instagram-refresh',{method:'POST',headers:{apikey:"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({workspace_id:w})});
+   const data=await response.json().catch(()=>null);
+   if(!response.ok||!data)throw Error((data?.error||data?.message||'Could not refresh Instagram')+' (HTTP '+response.status+')');
+   if(!current())return;
+   await loadAnalytics(w,uid,revision);
+   if(!current())return;
+   S.instagramNotice=data.cached?'Showing last saved count. A refresh was attempted recently; try again after 90 seconds.':'Follower count updated from Instagram.';
+ }catch(e){if(current())S.instagramNotice='Refresh failed: '+e.message+'. Showing the last recorded count if available.'}
+ finally{if(current()){S.refreshingInstagram=false;if(S.tab==='Analytics')render()}}
 }
 function manualInstagramForm(){
  if(!S.isAdmin)return;
@@ -211,20 +229,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  if(a==='authmode'){S.mode=id;auth()}else if(a==='logout'){check(await db.auth.signOut());S.recovery=false;S.mode='login';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close();auth()}
  else if(a==='reload')await load();
  else if(a==='manualInstagram')manualInstagramForm();
- else if(a==='refreshInstagram'){
-  if(!S.isAdmin||S.busy)return;
-  if(!confirm('Fetch the current Instagram follower count using Apify? This uses your daily fetch allowance.'))return;
-  S.busy=true;b.disabled=true;const original=b.textContent;b.textContent='Fetching…';
-  try{
-   const session=check(await db.auth.getSession()).session;if(!session)throw Error('Sign in again.');
-   const response=await fetch('https://vfyfznyodayjbrfvfwbm.supabase.co/functions/v1/instagram-refresh',{method:'POST',headers:{apikey:"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({workspace_id:S.workspace.id})});
-   const data=await response.json().catch(()=>null);
-   if(!data)throw Error('Supabase refresh returned HTTP '+response.status+' with an unexpected response. Check the Edge Function deployment.');
-   if(!response.ok&&response.status===401)throw Error('Instagram refresh authorization failed (401). Sign out and sign in again.');
-   if(!response.ok)throw Error((data.error||data.message||'Instagram refresh failed')+' (HTTP '+response.status+')');
-   await load();toast('Instagram count updated');
-  }finally{S.busy=false;b.disabled=false;b.textContent=original;}
- }
+ else if(a==='refreshInstagram')await refreshInstagram();
  else if(a==='approveUser'){
   if(!S.isAdmin||S.busy)return;
   const request=S.requests.find(r=>r.user_id===id&&r.email_confirmed&&!S.members.includes(id));
@@ -235,7 +240,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   finally{S.busy=false;b.disabled=false;}
  }
  else if(a==='restoreSession')await restoreSession();
- else if(a==='nav'){S.tab=id;S.query='';S.filter='all';render();window.scrollTo(0,0)}
+ else if(a==='nav'){S.tab=id;S.query='';S.filter='all';render();window.scrollTo(0,0);if(id==='Analytics')void refreshInstagram()}
  else if(a==='toggleBoard'){S.board=!S.board;render()}
  else if(a==='scheduleReel')scheduleReelForm(id);
  else if(a==='goToReels'){modal.close();S.tab='Reel ideas';S.query='';S.filter='all';render();}
