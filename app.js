@@ -13,6 +13,26 @@ const money=v=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',ma
 const dateKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>dateKey(new Date());
 const safeUrl=v=>{try{const u=new URL(v);return ['https:','http:'].includes(u.protocol)?u.href:''}catch{return ''}};
+function extractAffiliateUrl(value){
+ const text=String(value??'').trim();
+ if(/^https?:\/\/[^\s<>"'\x60]+$/i.test(text)&&safeUrl(text))return text;
+ const candidates=text.match(/https?:\/\/[^\s<>"'\x60]+/gi)||[];
+ const urls=[...new Set(candidates.map(candidate=>{
+  let url=candidate;
+  let previous;
+  do{
+   previous=url;
+   url=url.replace(/[.,;!?\u0964\u0965]+$/u,'');
+   for(const [open,close] of [['(',')'],['[',']'],['{','}']]){
+    while(url.endsWith(close)&&url.split(close).length>url.split(open).length)url=url.slice(0,-1);
+   }
+  }while(url!==previous);
+  return safeUrl(url)?url:'';
+ }).filter(Boolean))];
+ if(!urls.length)throw Error('No valid URL found. Paste a product link or shared product message.');
+ if(urls.length>1)throw Error('Multiple URLs found. Please keep only the product affiliate link.');
+ return urls[0];
+}
 const opts=(o,val)=>Object.entries(o).map(([k,v])=>'<option value="'+esc(k)+'" '+(k===val?'selected':'')+'>'+esc(v)+'</option>').join('');
 const options=(arr,val)=>'<option value="">None</option>'+arr.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===val?'selected':'')+'>'+esc(x.name)+'</option>').join('');
 const brand='<div class="brand"><span class="mark">H</span><div><strong>HRD Studio</strong><small>HEMLATA RI DUNIYA</small></div></div>';
@@ -89,7 +109,7 @@ function render(){if(!S.workspace)return;root.innerHTML='<div class="layout"><as
 function refreshResults(){const temp=document.createElement('div');temp.innerHTML=S.tab==='Reel ideas'?reels():links();document.getElementById('results')?.replaceWith(temp.querySelector('#results'))}
 function show(title,body){modal.innerHTML='<div class="modalhead"><h2>'+esc(title)+'</h2>'+btn('✕','close')+'</div>'+body;if(!modal.open)modal.showModal()}
 function reelForm(id='',preset=''){const r=S.reels.find(x=>x.id===id)||{status:statuses[preset]?preset:'idea',priority:'medium',publish_date:/^\d{4}-\d{2}-\d{2}$/.test(preset)?preset:''};const selected=new Set(S.joins.filter(j=>j.reel_id===id).map(j=>j.affiliate_id));show(id?'Edit reel':'New reel','<form id="reelform" data-id="'+esc(id)+'">'+field('Reel title','title',r.title,'text',true)+'<div class="formgrid">'+sel('Status','status',opts(statuses,r.status))+sel('Priority','priority',opts({low:'Low',medium:'Medium',high:'High'},r.priority))+sel('Category','category_id',options(S.categories,r.category_id))+sel('Series','series_id',options(S.series,r.series_id))+'</div>'+area('Hook','hook',r.hook,2)+area('Script','script',r.script,7)+area('Research URLs (one per line)','reference_urls',r.reference_urls?.join('\n'),3)+area('AI / Google Flow prompts','ai_prompts',r.ai_prompts,4)+area('Caption','caption',r.caption,3)+area('Notes','notes',r.notes,3)+field('Publishing date','publish_date',r.publish_date,'date')+field('Instagram URL','instagram_url',r.instagram_url,'url')+field('YouTube URL','youtube_url',r.youtube_url,'url')+'<fieldset><legend>Associated affiliate links</legend>'+(S.links.map(l=>'<label class="check"><input type="checkbox" name="affiliate" value="'+esc(l.id)+'" '+(selected.has(l.id)?'checked':'')+'>'+esc(l.product_name)+'</label>').join('')||'<p class="muted">No affiliate links yet.</p>')+'</fieldset><div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save reel</button></div></form>')}
-function linkForm(id=''){const l=S.links.find(x=>x.id===id)||{};const platform=['Flipkart','Myntra'].find(p=>p.toLowerCase()===String(l.platform||'').toLowerCase())||'';show(id?'Edit affiliate link':'New affiliate link','<form id="linkform" data-id="'+esc(id)+'">'+field('Product Name','product_name',l.product_name,'text',true)+field('Link','affiliate_url',l.affiliate_url,'url',true)+sel('Platform','platform',opts({'':'Select platform',Flipkart:'Flipkart',Myntra:'Myntra'},platform))+'<div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save link</button></div></form>');modal.querySelector('[name=platform]').required=true}
+function linkForm(id=''){const l=S.links.find(x=>x.id===id)||{};const platform=['Flipkart','Myntra'].find(p=>p.toLowerCase()===String(l.platform||'').toLowerCase())||'';show(id?'Edit affiliate link':'New affiliate link','<form id="linkform" data-id="'+esc(id)+'">'+field('Product Name','product_name',l.product_name,'text',true)+area('Link','affiliate_url',l.affiliate_url,3)+'<small>Paste a URL or the full product sharing message. Only the link will be saved.</small>'+sel('Platform','platform',opts({'':'Select platform',Flipkart:'Flipkart',Myntra:'Myntra'},platform))+'<div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save link</button></div></form>');modal.querySelector('[name=platform]').required=true;const linkInput=modal.querySelector('[name=affiliate_url]');linkInput.required=true;linkInput.placeholder='Paste product link or shared text…'}
 async function write(table,id,body){const q=db.from(table);const data=id?await q.update(body).eq('id',id).eq('workspace_id',S.workspace.id).select('id').single():await q.insert({...body,workspace_id:S.workspace.id}).select('id').single();return check(data).id}
 function validateUrls(values){if(values.some(x=>x&&!safeUrl(x)))throw Error('Use valid http or https URLs.')}
 document.addEventListener('submit',async e=>{e.preventDefault();if(S.busy)return;const form=e.target,fd=new FormData(form),v=Object.fromEntries(fd),id=form.dataset.id||'';S.busy=true;const submit=form.querySelector('[type=submit]');if(submit)submit.disabled=true;
@@ -101,7 +121,7 @@ try{
  else {const result=check(await db.auth.signInWithPassword({email,password}));if(!result.session)throw Error('Sign-in did not return a session.');if(!S.session){S.session=result.session;authRevision++;authReady=true;await load()}if(!storageAvailable())toast('Browser storage is unavailable. Your login may not survive a refresh.',true);}
  }else if(form.id==='reelform'){const ids=fd.getAll('affiliate');delete v.affiliate;v.title=v.title.trim();if(!v.title)throw Error('Enter a title.');v.reference_urls=v.reference_urls.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);validateUrls([...v.reference_urls,v.instagram_url,v.youtube_url]);for(const k of ['category_id','series_id','publish_date','instagram_url','youtube_url'])v[k]=v[k]||null;
  const reelId=await write('reel_ideas',id,v);const prev=S.joins.filter(j=>j.reel_id===reelId).map(j=>j.affiliate_id);const add=ids.filter(x=>!prev.includes(x)),remove=prev.filter(x=>!ids.includes(x));try{if(add.length)check(await db.from('reel_affiliates').insert(add.map(x=>({workspace_id:S.workspace.id,reel_id:reelId,affiliate_id:x}))));if(remove.length)check(await db.from('reel_affiliates').delete().eq('workspace_id',S.workspace.id).eq('reel_id',reelId).in('affiliate_id',remove));}catch(err){modal.close();await load();throw Error('Reel saved, but some affiliate associations could not be updated: '+err.message)}modal.close();await load();toast('Reel saved');
- }else if(form.id==='linkform'){v.product_name=v.product_name.trim();v.affiliate_url=v.affiliate_url.trim();if(!v.product_name)throw Error('Enter a product name.');if(!safeUrl(v.affiliate_url))throw Error('Enter a valid http or https link.');if(!['Flipkart','Myntra'].includes(v.platform))throw Error('Select Flipkart or Myntra.');await write('affiliate_links',id,v);modal.close();await load();toast('Affiliate link saved')}
+ }else if(form.id==='linkform'){v.product_name=v.product_name.trim();if(!v.product_name)throw Error('Enter a product name.');v.affiliate_url=extractAffiliateUrl(v.affiliate_url);if(!['Flipkart','Myntra'].includes(v.platform))throw Error('Select Flipkart or Myntra.');await write('affiliate_links',id,v);modal.close();await load();toast('Affiliate link saved')}
  else if(form.id==='taxonomyform'){const name=v.name.trim();if(!name)throw Error('Enter a name.');await write(id,'',{name});modal.close();await load();toast('Added')}
 }catch(err){fail(err)}finally{S.busy=false;if(submit)submit.disabled=false}});
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.query=e.target.value;refreshResults()}});
