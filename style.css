@@ -51,3 +51,21 @@ nav button{transition:background .15s,color .15s}
  .manager-row .actions button{padding:8px 9px}
  .account-panel{gap:9px}
 }
+
+/* Instagram follower analytics */
+.analytics-hero{display:grid;gap:10px;padding:24px;background:linear-gradient(145deg,#fffdfa,#f4e5d6);border-color:#e7d4c0}
+.analytics-eyebrow{font-size:.72rem;letter-spacing:.13em;font-weight:750;color:#986d49}
+.analytics-count{font-size:clamp(2.5rem,9vw,4rem);font-weight:750;color:var(--accent);letter-spacing:-.06em;line-height:1.1;font-variant-numeric:tabular-nums}
+.analytics-hero .actions{margin-top:6px}
+.analytics-metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.analytics-metrics small{display:block}
+.analytics-metrics strong{font-size:1.65rem;font-weight:700;letter-spacing:-.03em;margin:7px 0}
+.growth-positive{color:#387458}.growth-negative{color:#a13333}
+.growth-chart{display:flex;gap:6px;margin-top:18px;align-items:stretch}
+.chart-ticks{display:flex;flex-direction:column;justify-content:space-between;padding:5px 0 26px;color:var(--muted);font-size:.72rem;font-variant-numeric:tabular-nums}
+.chart-plot{min-width:0;flex:1}.chart-plot svg{display:block;width:100%;height:160px}
+.chart-dates{display:flex;justify-content:space-between;gap:4px;font-size:.7rem;color:var(--muted)}
+.analytics-empty{padding:24px 0;text-align:center}
+.analytics-history{margin-top:14px}.analytics-row{display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.analytics-row:last-child{border-bottom:0;padding-bottom:0}.analytics-row small{display:block;margin-top:4px}.analytics-row strong{font-size:.92rem}
+@media(max-width:760px){.bottom{gap:2px}.bottom button{min-width:0;flex:1;padding:7px 2px}.bottom button span:last-child{font-size:.65rem}.bottom button .ui-icon{width:20px;height:20px}.analytics-hero{padding:18px}.analytics-hero .actions{flex-wrap:wrap}.chart-plot svg{height:145px}}
