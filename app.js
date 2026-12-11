@@ -10,7 +10,7 @@ if(location.pathname.replace(/\/$/,'')==='/meta-connect'){
 const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],snapshots:[],analyticsError:'',refreshingInstagram:false,instagramNotice:'',joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
 let authReady=false, authRevision=0, authInitPending=null;
-function clearWorkspace(){S.testMedia='';S.webhookStatus='';S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
+function clearWorkspace(){S.dmCampaigns=[];S.dmDeliveries=[];S.dmLoading=false;S.dmError='';if(S.tab==='Auto DM')S.tab='Dashboard';S.testMedia='';S.webhookStatus='';S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
 function storageAvailable(){try{const k='hrd-storage-test';localStorage.setItem(k,'1');localStorage.removeItem(k);return true}catch{return false}}
 function showSessionError(error){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not restore session</h1><p>'+esc(error?.message||'Check your connection and try again.')+'</p>'+btn('Retry','restoreSession','','primary')+'</div></main>'}
 const statuses={idea:'Idea',researching:'Researching',script_ready:'Script ready',shooting:'Shooting',editing:'Editing',ready_to_publish:'Ready to publish',published:'Published'};
@@ -228,7 +228,7 @@ async function updateAccountPassword(v){
  check(await db.auth.updateUser({password:v.new_password,current_password:v.current_password}));
 }
 function settings(){return '<div class="sectionhead settings-intro"><div><h1>Settings</h1><p class="muted">Make the workspace work for you.</p></div></div><div class="panel account-panel"><div class="account-avatar">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</div><div><h2>'+esc(S.workspace.name)+'</h2><p class="muted">'+esc(S.session.user.email)+'</p></div><div class="actions">'+btn('Change password','changePassword','','secondary')+btn('Sign out','logout')+'</div></div>'+metaPanel()+taxonomyPanel('series')+taxonomyPanel('categories')+taxonomyPanel('affiliate_platforms')+approvalsPanel()}
-const iconPaths={analytics:'<path d="M4 3v17h17M8 15l4-5 4 2 5-7M17 5h4v4"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',reels:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="m3 7 3-4 15 0-3 4M8 3 5 7m9-4-3 4m3 7-5 3v-6z"/>',link:'<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/>',empty:'<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 10h8m-8 4h5"/>',series:'<rect x="5" y="6" width="15" height="14" rx="2"/><path d="M3 16V4h14m-6 6 5 3-5 3z"/>',category:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'};
+const iconPaths={dm:'<path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.4 8.4 0 0 1 12.5 3a8.4 8.4 0 0 1 8.5 8.5z"/><path d="M8 12h9"/>',analytics:'<path d="M4 3v17h17M8 15l4-5 4 2 5-7M17 5h4v4"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',reels:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="m3 7 3-4 15 0-3 4M8 3 5 7m9-4-3 4m3 7-5 3v-6z"/>',link:'<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/>',settings:'<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="17" r="2" fill="currentColor"/>',empty:'<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 10h8m-8 4h5"/>',series:'<rect x="5" y="6" width="15" height="14" rx="2"/><path d="M3 16V4h14m-6 6 5 3-5 3z"/>',category:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'};
 function uiIcon(k){return '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(iconPaths[k]||iconPaths.empty)+'</svg>'}
 
 const indiaDay=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
@@ -296,8 +296,57 @@ function manualInstagramForm(){
  modal.querySelector('[name=snapshot_date]').max=indiaDay();modal.querySelectorAll('[type=number]').forEach(e=>{e.min='0';e.max='10000000000';e.step='1'});
 }
 
-const navs=[['Dashboard','home'],['Reel ideas','reels'],['Affiliate links','link'],['Calendar','calendar'],['Analytics','analytics'],['Settings','settings']];
-function render(){if(!S.workspace)return;root.innerHTML='<div class="layout"><aside>'+brand+'<nav>'+navs.map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span>'+t+'</button>').join('')+'</nav><div class="sidebarfoot"><small>CREATOR WORKSPACE</small><p>'+esc(S.workspace.name)+'</p></div></aside><main class="main"><header><div class="mobilebrand">'+brand+'</div><span class="desktoplabel">ContentManager / '+esc(S.tab)+'</span><button class="avatar" title="Settings" data-action="nav" data-id="Settings">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</button></header><div class="content">'+({Dashboard:dashboard,'Reel ideas':reels,'Affiliate links':links,Calendar:calendar,Analytics:analytics,Settings:settings}[S.tab]||dashboard)()+'</div></main><nav class="bottom">'+navs.map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span><small>'+({Dashboard:'Home','Reel ideas':'Reels','Affiliate links':'Links',Calendar:'Calendar',Analytics:'Stats',Settings:'Settings'}[t])+'</small></button>').join('')+'</nav></div>'}
+
+async function dmRequest(body){
+ if(!S.isAdmin||!S.workspace)throw Error('Workspace administrator required.');
+ const session=check(await db.auth.getSession()).session;if(!session)throw Error('Sign in again.');
+ const response=await fetch('https://vfyfznyodayjbrfvfwbm.supabase.co/functions/v1/auto-dm',{method:'POST',headers:{apikey:"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({...body,workspace_id:S.workspace.id})});
+ const data=await response.json().catch(()=>null);if(!response.ok||!data)throw Error(data?.error||'Auto DM request failed (HTTP '+response.status+')');return data;
+}
+const dmDate=d=>d?new Date(d).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}):'Not yet';
+async function loadDm(){
+ if(!S.isAdmin||!S.workspace||S.dmLoading)return;
+ const w=S.workspace.id,uid=S.session?.user.id;S.dmLoading=true;S.dmError='';if(S.tab==='Auto DM')render();
+ try{const data=await dmRequest({action:'list'});if(S.workspace?.id!==w||S.session?.user.id!==uid)return;S.dmCampaigns=data.campaigns||[];S.dmDeliveries=data.deliveries||[];}
+ catch(e){if(S.workspace?.id===w&&S.session?.user.id===uid)S.dmError=e.message;}
+ finally{if(S.workspace?.id===w&&S.session?.user.id===uid){S.dmLoading=false;if(S.tab==='Auto DM')render();}}
+}
+function dmDashboard(){
+ if(!S.isAdmin)return '<div class="panel"><h2>Administrator access required</h2></div>';
+ const cs=S.dmCampaigns||[],ds=S.dmDeliveries||[];
+ const count=status=>ds.filter(d=>d.status===status).length;
+ const metric=(label,n)=>'<div class="metric"><small>'+esc(label)+'</small><strong>'+n+'</strong></div>';
+ const history=(list)=>list.length?list.map(d=>'<article class="item"><div class="itemtop">'+pill(d.status,d.status==='sent'?'published':d.status==='failed'?'high':'researching')+'<small>'+esc(dmDate(d.created_at))+'</small></div><h3>'+esc(cs.find(c=>c.id===d.campaign_id)?.name||'Archived campaign')+'</h3><p class="meta">'+(d.test_only?'Tester only':'Live')+(d.public_status?' · Public reply: '+esc(d.public_status):'')+'</p>'+(d.error_code?'<p>'+esc(d.error_code)+'</p>':'')+'</article>').join(''):'<p class="muted">No delivery attempts yet.</p>';
+ const cards=cs.map(c=>{const logs=ds.filter(d=>d.campaign_id===c.id);return '<article class="item"><div class="itemtop">'+pill(c.state,c.state==='active'?'published':'researching')+pill(c.test_only?'Tester only':'Live','')+'</div><h3>'+esc(c.name)+'</h3><p class="meta">'+esc(c.reel_title)+'</p><p><strong>Trigger:</strong> '+esc(c.match_type==='any'?'Any comment (test only)':c.match_type+' · '+(c.keywords||[]).join(', '))+'</p><div class="panel" style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(c.dm_text)+'</div>'+(c.public_reply?'<p class="meta">Public reply: '+esc(c.public_reply)+'</p>':'')+'<p class="meta">Last checked: '+esc(dmDate(c.last_checked_at))+' · '+logs.filter(d=>d.status==='sent').length+' accepted (recent)</p>'+(c.last_error?'<p class="meta" role="alert">'+esc(c.last_error)+'</p>':'')+'<div class="actions">'+(c.state==='active'?btn('Pause','dmPause',c.id,'primary'):btn('Activate','dmActivate',c.id,'primary')+btn('Edit','dmEdit',c.id))+btn('History','dmHistory',c.id)+btn('Archive','dmArchive',c.id,'danger')+'</div></article>';}).join('');
+ return '<div class="sectionhead"><div><h1>Auto DM</h1><p class="muted">Instagram comment-to-DM · polling pilot</p></div><div class="actions">'+btn('Refresh','dmRefresh')+btn('+ New automation','dmNew','','primary')+'</div></div><div class="metrics">'+metric('Active campaigns',cs.filter(c=>c.state==='active').length)+metric('Accepted · recent',count('sent'))+metric('Failed · recent',count('failed'))+metric('Uncertain / reserved',count('uncertain')+count('reserved'))+'</div><div class="panel"><p>New campaigns are paused. Test mode only replies to @mukeshpdev. Live campaigns require an explicit keyword request and activation. Only comments posted after activation are eligible.</p><p class="meta">Pilot: up to 3 active campaigns; 3 sends per worker run. Delivery history shows the latest 200 attempts, not lifetime totals.</p></div>'+(S.dmLoading?'<p class="muted">Loading campaigns…</p>':'')+(S.dmError?'<p role="alert">'+esc(S.dmError)+'</p>':'')+'<div class="sectionhead"><h2>Campaigns</h2></div><div class="cards">'+(cards||'<div class="empty"><h3>No campaigns yet</h3><p>Create a tester-only automation to get started.</p></div>')+'</div><div class="sectionhead"><h2>Recent delivery history</h2></div><div class="cards">'+history(ds.slice(0,30))+'</div>';
+}
+async function dmForm(id=''){
+ if(!S.isAdmin||!S.workspace||S.busy)return;
+ const c=id?(S.dmCampaigns||[]).find(x=>x.id===id):null;if(id&&(!c||c.state!=='paused'))throw Error('Pause this campaign before editing.');
+ const w=S.workspace.id,uid=S.session?.user.id;S.busy=true;show('Auto DM','<p>Loading published reels…</p>');
+ try{
+  const data=await dmRequest({action:'reels'});if(S.workspace?.id!==w||S.session?.user.id!==uid)return;
+  const reels=data.reels||[];const options='<option value="">Select a published reel</option>'+reels.map(r=>'<option value="'+esc(r.id)+'" '+(r.id===c?.media_id?'selected':'')+'>'+esc(r.title)+' · '+esc(dmDate(r.timestamp))+'</option>').join('');
+  show(c?'Edit automation':'New automation','<form id="dmform" data-id="'+esc(id)+'">'+field('Campaign name','name',c?.name||'','text',true)+sel('Instagram reel','media_id',options)+sel('Keyword matching','match_type',[['exact','Exact match'],['contains','Contains keyword'],['any','Any comment (test only)']].map(([v,label])=>'<option value="'+v+'" '+(v===(c?.match_type||'exact')?'selected':'')+'>'+label+'</option>').join(''))+field('Keywords (comma-separated)','keywords',c?.keywords?.join(', ')||'HRDTEST')+area('Private reply message','dm_text',c?.dm_text||'',5)+area('Optional public reply','public_reply',c?.public_reply||'',2)+'<label class="check"><input type="checkbox" name="test_only" '+(!c||c.test_only?'checked':'')+'> Tester-only mode (@mukeshpdev)</label><p class="meta">For live use, ask followers to comment a specific keyword to request the message. Use exact match for the safest targeting. Saving does not activate the campaign.</p><div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save paused campaign</button></div></form>');
+  for(const [name,max] of [['name',100],['dm_text',1000],['public_reply',300]])modal.querySelector('[name='+name+']').maxLength=max;
+  modal.querySelector('[name=media_id]').required=true;modal.querySelector('[name=dm_text]').required=true;
+ }catch(e){if(S.workspace?.id===w&&S.session?.user.id===uid)show('Auto DM','<p role="alert">'+esc(e.message)+'</p>'+btn('Close','close'));}
+ finally{S.busy=false;}
+}
+async function dmChange(action,id){
+ if(!S.isAdmin||S.busy)return;const c=(S.dmCampaigns||[]).find(x=>x.id===id);if(!c)return;
+ if(action==='activate'&&!confirm(c.test_only?'Activate tester-only campaign? Post a fresh matching comment after activation.':'Activate LIVE messaging for people who explicitly request this reply using your keyword? Only new matching comments qualify.'))return;
+ if(action==='archive'&&!confirm('Archive this campaign? Delivery history is retained.'))return;
+ S.busy=true;try{await dmRequest({action,id,confirm:true,confirm_live:!c.test_only});toast('Campaign '+(action==='activate'?'activated':action==='archive'?'archived':'paused'));await loadDm();}finally{S.busy=false;}
+}
+function dmHistory(id){
+ const c=(S.dmCampaigns||[]).find(x=>x.id===id);
+ const logs=(S.dmDeliveries||[]).filter(d=>d.campaign_id===id);
+ show('Delivery history · '+(c?.name||'Campaign'),'<p class="muted">Recent attempts only. Sent means Meta accepted the private reply; inbox receipt is not guaranteed.</p><div class="cards">'+(logs.map(d=>'<article class="item"><h3>'+esc(d.status)+'</h3><p>'+esc(dmDate(d.created_at))+' · '+(d.test_only?'Test':'Live')+'</p><p class="meta">'+esc(d.error_code||'')+(d.public_status?' · Public reply: '+esc(d.public_status):'')+'</p></article>').join('')||'<p>No attempts yet.</p>')+'</div>'+btn('Close','close'));
+}
+
+const navs=[['Dashboard','home'],['Reel ideas','reels'],['Affiliate links','link'],['Calendar','calendar'],['Analytics','analytics'],['Auto DM','dm'],['Settings','settings']];
+function render(){if(!S.workspace)return;root.innerHTML='<div class="layout"><aside>'+brand+'<nav>'+navs.filter(([t])=>t!=='Auto DM'||S.isAdmin).map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span>'+t+'</button>').join('')+'</nav><div class="sidebarfoot"><small>CREATOR WORKSPACE</small><p>'+esc(S.workspace.name)+'</p></div></aside><main class="main"><header><div class="mobilebrand">'+brand+'</div><span class="desktoplabel">ContentManager / '+esc(S.tab)+'</span><button class="avatar" title="Settings" data-action="nav" data-id="Settings">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</button></header><div class="content">'+({Dashboard:dashboard,'Reel ideas':reels,'Affiliate links':links,Calendar:calendar,Analytics:analytics,'Auto DM':dmDashboard,Settings:settings}[S.tab]||dashboard)()+'</div></main><nav class="bottom">'+navs.filter(([t])=>t!=='Auto DM'||S.isAdmin).map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span><small>'+({Dashboard:'Home','Reel ideas':'Reels','Affiliate links':'Links',Calendar:'Calendar',Analytics:'Stats','Auto DM':'Auto DM',Settings:'Settings'}[t])+'</small></button>').join('')+'</nav></div>'}
 function refreshResults(){const temp=document.createElement('div');temp.innerHTML=S.tab==='Reel ideas'?reels():links();document.getElementById('results')?.replaceWith(temp.querySelector('#results'))}
 function show(title,body){modal.innerHTML='<div class="modalhead"><h2>'+esc(title)+'</h2>'+btn('✕','close')+'</div>'+body;if(!modal.open)modal.showModal()}
 function scheduleReelForm(date=''){
@@ -319,6 +368,9 @@ try{
  else if(S.mode==='reset'){check(await db.auth.resetPasswordForEmail(email,{redirectTo}));toast('If the account exists, check your email for a reset link.')}
  else if(S.mode==='signup'){const data=check(await db.auth.signUp({email,password,options:{emailRedirectTo:redirectTo}}));if(!data.session){S.mode='login';auth();toast('Check your email to confirm your account.')}}
  else {const result=check(await db.auth.signInWithPassword({email,password}));if(!result.session)throw Error('Sign-in did not return a session.');if(!S.session){S.session=result.session;authRevision++;authReady=true;await load()}if(!storageAvailable())toast('Browser storage is unavailable. Your login may not survive a refresh.',true);}
+ }else if(form.id==='dmform'){
+ if(!S.isAdmin)throw Error('Administrator access required.');
+ await dmRequest({action:'save',id:id||undefined,name:v.name,media_id:v.media_id,match_type:v.match_type,keywords:String(v.keywords||'').split(',').map(k=>k.trim()).filter(Boolean),dm_text:v.dm_text,public_reply:v.public_reply,test_only:fd.has('test_only')});modal.close();toast('Paused campaign saved');await loadDm();
  }else if(form.id==='passwordform'){
   const errorBox=form.querySelector('#password-form-error');if(errorBox)errorBox.textContent='';
   try{await updateAccountPassword(v);form.reset();modal.close();toast('Password updated successfully.');}
@@ -370,7 +422,14 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   finally{S.busy=false;b.disabled=false;}
  }
  else if(a==='restoreSession')await restoreSession();
- else if(a==='nav'){S.tab=id;S.query='';S.filter='all';render();window.scrollTo(0,0);if(id==='Analytics')void refreshInstagram()}
+ else if(a==='dmRefresh')await loadDm();
+ else if(a==='dmNew')await dmForm();
+ else if(a==='dmEdit')await dmForm(id);
+ else if(a==='dmActivate')await dmChange('activate',id);
+ else if(a==='dmPause')await dmChange('pause',id);
+ else if(a==='dmArchive')await dmChange('archive',id);
+ else if(a==='dmHistory')dmHistory(id);
+ else if(a==='nav'){if(id==='Auto DM'&&!S.isAdmin)return;S.tab=id;S.query='';S.filter='all';render();window.scrollTo(0,0);if(id==='Analytics')void refreshInstagram();if(id==='Auto DM')void loadDm()}
  else if(a==='toggleBoard'){S.board=!S.board;render()}
  else if(a==='scheduleReel')scheduleReelForm(id);
  else if(a==='goToReels'){modal.close();S.tab='Reel ideas';S.query='';S.filter='all';render();}
