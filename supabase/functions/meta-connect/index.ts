@@ -1,6 +1,6 @@
 const origin='https://contentmanager-virid.vercel.app';
 const redirect=origin+'/meta-connect';
-const appId='1700235241729885',configId='1156837890259037',version='v27.0';
+const appId='1700235241729885',configId='1156837890259037',version='v26.0';
 const url=Deno.env.get('SUPABASE_URL')||'';
 const pub=JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS')||'{}').default||Deno.env.get('SUPABASE_ANON_KEY')||'';
 const server=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')||'{}').default||'';
