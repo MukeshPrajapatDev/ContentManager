@@ -16,7 +16,7 @@ Deno.serve(async req=>{
  if(req.method!=='POST')return json(405,{error:'POST required'});
  if(req.headers.get('Origin')!==origin)return json(403,{error:'Unexpected origin'});
  const auth=req.headers.get('Authorization')||'';
- if(!/^Bearer [^\\s]+$/.test(auth))return json(401,{error:'Sign in first'});
+ if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/i.test(auth))return json(401,{error:'Missing or malformed HRD Studio session token. Sign in again.'});
  try{
  const body=await req.json();const w=body.workspace_id;
  if(typeof w!=='string'||!uuid.test(w))return json(400,{error:'Invalid workspace'});
