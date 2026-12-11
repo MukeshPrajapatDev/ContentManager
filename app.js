@@ -217,7 +217,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   S.busy=true;b.disabled=true;const original=b.textContent;b.textContent='Fetching…';
   try{
    const session=check(await db.auth.getSession()).session;if(!session)throw Error('Sign in again.');
-   const response=await fetch('/api/instagram-refresh',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({workspace_id:S.workspace.id})});
+   const response=await fetch('https://vfyfznyodayjbrfvfwbm.supabase.co/functions/v1/instagram-refresh',{method:'POST',headers:{apikey:"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({workspace_id:S.workspace.id})});
    const data=await response.json().catch(()=>({error:'Instagram refresh endpoint is unavailable.'}));
    if(!response.ok)throw Error(data.error||'Fetch failed.');
    await load();toast('Instagram count updated');
