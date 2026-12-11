@@ -4,6 +4,10 @@ const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'au
 const json=(status,data)=>new Response(JSON.stringify(data),{status,headers:{...cors,'Content-Type':'application/json'}});
 const SERVER_KEY=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')||'{}').default||'';
 const validCount=n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=10000000000;
+const safeThumbnail=value=>{
+ if(typeof value!=='string'||value.length>4096)return null;
+ try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||!/(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(u.hostname)||[...u.searchParams.keys()].some(k=>/access_token|appsecret_proof|client_secret/i.test(k)))return null;return u.href;}catch(_){return null}
+};
 async function metaProfile(row,w,expected){
  const secret=Deno.env.get('META_APP_SECRET');
  if(!secret)throw Error('Meta app secret is not configured.');
@@ -17,7 +21,7 @@ async function metaProfile(row,w,expected){
    const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode('hrd-meta-token-v1:'+secret)),'AES-GCM',false,['decrypt']);
    token=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(iv),additionalData:enc.encode(w)},key,bytes(cipher)));
   }catch(_){throw Error('Saved Meta authorization cannot be decrypted. Reconnect Instagram.');}
-  const codes=new Set();
+  const codes=new Set(),insightErrors=new Set();
   const graph=async(path,params={},credential=token)=>{
    try{
     const hkey=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -26,7 +30,7 @@ async function metaProfile(row,w,expected){
     endpoint.search=new URLSearchParams({...params,appsecret_proof:proof}).toString();
     const response=await fetch(endpoint,{headers:{Authorization:'Bearer '+credential},signal:AbortSignal.timeout(10000),redirect:'error'});
     const data=await response.json().catch(()=>null);
-    if(!response.ok||!data||data.error){const code=Number(data?.error?.code);if(Number.isInteger(code)&&code>0)codes.add(code);return null;}
+    if(!response.ok||!data||data.error){const code=Number(data?.error?.code);if(Number.isInteger(code)&&code>0){codes.add(code);if(path.endsWith('/insights'))insightErrors.add(code+(Number.isInteger(data?.error?.error_subcode)?'/'+data.error.error_subcode:''));}return null;}
     return data;
    }catch(_){return null;}
   };
@@ -51,7 +55,7 @@ async function metaProfile(row,w,expected){
   }
 
  const credentials=[...new Set([...candidates.filter(c=>c.ig?.id===match.id).map(c=>c.credential),token])];
- return {id:match.id,codes,graph:async(path,params)=>{
+ return {id:match.id,codes,insightErrors,permissions:()=>graph('me/permissions',{},token),graph:async(path,params)=>{
   for(const credential of credentials){
    const result=await graph(path,params,credential);
    if(result)return result;
@@ -99,9 +103,10 @@ Deno.serve(async req=>{
  const metaCodes=()=>[...profile.codes].join(', ')||'none returned';
  let media=[],after=null;
  for(let page=0;page<3;page++){
-  const params={fields:'id,media_product_type,permalink,caption,timestamp',limit:'50'};
+  const params={fields:'id,media_product_type,permalink,caption,timestamp,thumbnail_url',limit:'50'};
   if(after)params.after=after;
-  const result=await graph(profile.id+'/media',params);
+  let result=await graph(profile.id+'/media',params);
+  if(!Array.isArray(result?.data)){params.fields='id,media_product_type,permalink,caption,timestamp';result=await graph(profile.id+'/media',params);}
   if(!Array.isArray(result?.data))return reply(502,'Meta could not list Instagram media. Check Instagram permissions. Meta codes: '+metaCodes());
   media.push(...result.data);
   if(!result.paging?.next||!result.paging?.cursors?.after)break;
@@ -128,14 +133,15 @@ Deno.serve(async req=>{
  for(let i=0;i<entries.length;i+=8){
   const batch=entries.slice(i,i+8);
   const rows=await Promise.all(batch.map(async item=>{
-   const result=Date.now()<deadline?await graph(item.id+'/insights',{metric:'views'}):null;
+   const [result,cover]=await Promise.all([Date.now()<deadline?graph(item.id+'/insights',{metric:'views'}):null,safeThumbnail(item.thumbnail_url)||Date.now()>=deadline?null:graph(item.id,{fields:'thumbnail_url'})]);
    const metric=result?.data?.find(x=>x.name==='views');
-   const value=metric?.values?.[0]?.value??metric?.total_value?.value;
+   const raw=metric?.values?.[0]?.value??metric?.total_value?.value;
+   const value=typeof raw==='string'&&/^\d+$/.test(raw)?Number(raw):raw;
    const fresh=validCount(value);
    if(fresh)successful++;
    const prev=old.get(item.permalink);
    const caption=String(item.caption||'').trim().slice(0,180);
-   return {permalink:item.permalink,caption,posted_at:item.timestamp||null,views:fresh?value:validCount(prev?.views)?prev.views:null,views_updated_at:fresh?new Date().toISOString():prev?.views_updated_at||null};
+   return {permalink:item.permalink,caption,thumbnail_url:safeThumbnail(item.thumbnail_url)||safeThumbnail(cover?.thumbnail_url)||safeThumbnail(prev?.thumbnail_url),posted_at:item.timestamp||null,views:fresh?value:validCount(prev?.views)?prev.views:null,views_updated_at:fresh?new Date().toISOString():prev?.views_updated_at||null};
   }));
   reels.push(...rows);
  }
@@ -143,6 +149,16 @@ Deno.serve(async req=>{
  const synced=new Date().toISOString();
  const save=await rest('instagram_reel_cache?'+filter,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({reels,synced_at:synced})});
  if(!save.ok)return reply(503,'Could not save reel stats.');
- return json(200,{reels:reels.length,verified:successful,synced_at:synced,warning:successful===reels.length?null:'Some view counts unavailable. Check instagram_manage_insights and pages_read_engagement permissions. Meta codes: '+metaCodes()});
+ const thumbnails=reels.filter(r=>r.thumbnail_url).length;
+ let permissionNote='';
+ if(successful<reels.length){
+  const scopes=await profile.permissions();
+  if(Array.isArray(scopes?.data)){
+   const granted=new Set(scopes.data.filter(x=>x.status==='granted').map(x=>x.permission));
+   const missing=['instagram_manage_insights','pages_read_engagement'].filter(x=>!granted.has(x));
+   permissionNote=missing.length?' Not granted in token permission list: '+missing.join(', ')+'.':' Required scopes appear granted.';
+  }else permissionNote=' Token permission list unavailable.';
+ }
+ return json(200,{reels:reels.length,verified:successful,thumbnails,synced_at:synced,warning:successful===reels.length?null:'View insights unavailable for some reels. Meta insights error codes: '+([...profile.insightErrors].join(', ')||'none returned')+'.'+permissionNote});
  }catch(e){return reply(502,e instanceof Error&&/^(Meta could not verify|Saved Meta authorization|Meta app secret)/.test(e.message)?e.message:'Could not sync reels from Meta.')}
 });
