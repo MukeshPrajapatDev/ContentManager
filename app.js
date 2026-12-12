@@ -469,7 +469,7 @@ function dmHistory(id){
 const navs=[['Dashboard','home'],['Reel ideas','reels'],['Affiliate links','link'],['Calendar','calendar'],['Analytics','analytics'],['Auto DM','dm'],['Settings','settings']];
 function render(){if(!S.workspace)return;root.innerHTML='<div class="layout"><aside>'+brand+'<nav>'+navs.filter(([t])=>t!=='Auto DM'||S.isAdmin).map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span>'+t+'</button>').join('')+'</nav><div class="sidebarfoot"><small>CREATOR WORKSPACE</small><p>'+esc(S.workspace.name)+'</p></div></aside><main class="main"><header><div class="mobilebrand">'+brand+'</div><span class="desktoplabel">ContentManager / '+esc(S.tab)+'</span><button class="avatar" title="Settings" data-action="nav" data-id="Settings">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</button></header><div class="content">'+({Dashboard:dashboard,'Reel ideas':reels,'Affiliate links':links,Calendar:calendar,Analytics:analytics,'Auto DM':dmDashboard,Settings:settings}[S.tab]||dashboard)()+'</div></main><nav class="bottom">'+navs.filter(([t])=>t!=='Auto DM'||S.isAdmin).map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span><small>'+({Dashboard:'Home','Reel ideas':'Reels','Affiliate links':'Links',Calendar:'Calendar',Analytics:'Stats','Auto DM':'Auto DM',Settings:'Settings'}[t])+'</small></button>').join('')+'</nav></div>'}
 function refreshResults(){const temp=document.createElement('div');temp.innerHTML=S.tab==='Reel ideas'?reels():links();document.getElementById('results')?.replaceWith(temp.querySelector('#results'))}
-function show(title,body){modal.innerHTML='<div class="modalhead"><h2>'+esc(title)+'</h2>'+btn('✕','close')+'</div>'+body;if(!modal.open)modal.showModal()}
+function show(title,body){modal.classList.remove('reel-editor');modal.removeAttribute('aria-labelledby');modal.innerHTML='<div class="modalhead"><h2>'+esc(title)+'</h2>'+btn('✕','close')+'</div>'+body;if(!modal.open)modal.showModal()}
 function scheduleReelForm(date=''){
  const eligible=S.reels.filter(r=>r.status!=='published').slice().sort((a,b)=>a.title.localeCompare(b.title));
  const back=btn('Cancel','close');
@@ -478,11 +478,69 @@ function scheduleReelForm(date=''){
  show('Schedule reel','<form id="scheduleform">'+sel('Reel','reel_id',choices)+field('Publishing date','publish_date',date||today(),'date',true)+'<small>Choose a reel from Reel Ideas. If it is already scheduled, its publishing date will be updated.</small><div class="formfooter">'+back+'<button class="primary" type="submit">Save schedule</button></div></form>');
  modal.querySelector('[name=reel_id]').required=true;
 }
-function reelForm(id='',preset=''){const r=S.reels.find(x=>x.id===id)||{status:statuses[preset]?preset:'idea',priority:'medium',publish_date:/^\d{4}-\d{2}-\d{2}$/.test(preset)?preset:''};const selected=new Set(S.joins.filter(j=>j.reel_id===id).map(j=>j.affiliate_id));show(id?'Edit reel':'New reel','<form id="reelform" data-id="'+esc(id)+'">'+field('Reel title','title',r.title,'text',true)+'<div class="formgrid">'+sel('Status','status',opts(statuses,r.status))+sel('Priority','priority',opts({low:'Low',medium:'Medium',high:'High'},r.priority))+sel('Category','category_id',options(S.categories,r.category_id))+sel('Series','series_id',options(S.series,r.series_id))+'</div>'+area('Hook','hook',r.hook,2)+area('Script','script',r.script,7)+area('Research URLs (one per line)','reference_urls',r.reference_urls?.join('\n'),3)+area('AI / Google Flow prompts','ai_prompts',r.ai_prompts,4)+area('Caption','caption',r.caption,3)+area('Notes','notes',r.notes,3)+field('Publishing date','publish_date',r.publish_date,'date')+field('Instagram URL','instagram_url',r.instagram_url,'url')+field('YouTube URL','youtube_url',r.youtube_url,'url')+'<fieldset><legend>Associated affiliate links</legend>'+(S.links.map(l=>'<label class="check"><input type="checkbox" name="affiliate" value="'+esc(l.id)+'" '+(selected.has(l.id)?'checked':'')+'>'+esc(l.product_name)+'</label>').join('')||'<p class="muted">No affiliate links yet.</p>')+'</fieldset><div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save reel</button></div></form>')}
+function reelForm(id='',preset=''){
+ const r=S.reels.find(x=>x.id===id)||{status:statuses[preset]?preset:'idea',priority:'medium',publish_date:/^\d{4}-\d{2}-\d{2}$/.test(preset)?preset:''};
+ const selected=new Set(S.joins.filter(j=>j.reel_id===id).map(j=>j.affiliate_id));
+ const tabs=[['overview','Overview'],['script','Script'],['production','Production'],['publish','Publish'],['affiliate','Links']];
+ const panel=(key,title,subtitle,content)=>'<section class="reel-editor-panel" id="reel-panel-'+key+'" role="tabpanel" aria-labelledby="reel-tab-'+key+'" '+(key==='overview'?'':'hidden')+'><div class="reel-editor-intro"><h3>'+title+'</h3><p>'+subtitle+'</p></div>'+content+'</section>';
+ const writing=(label,name,value,hint)=>'<div class="reel-writing"><div class="reel-writing-tools"><label for="reel-text-'+name+'">'+label+'</label><button class="reel-copy" type="button" data-reel-copy="'+name+'">Copy</button></div><textarea id="reel-text-'+name+'" name="'+name+'" rows="'+(name==='script'?9:3)+'" placeholder="'+esc(hint)+'" data-reel-grow>'+esc(value??'')+'</textarea><small data-reel-count="'+name+'"></small></div>';
+ const affiliates=S.links.map(l=>'<label class="reel-affiliate-row" data-reel-affiliate><input type="checkbox" name="affiliate" value="'+esc(l.id)+'" '+(selected.has(l.id)?'checked':'')+'><span><strong>'+esc(l.product_name)+'</strong><small>'+esc(l.platform||'Affiliate link')+'</small></span></label>').join('');
+ const sections=
+ panel('overview','Reel details','Set up the idea and track its progress.',field('Reel title','title',r.title,'text',true)+'<div class="formgrid">'+sel('Status','status',opts(statuses,r.status))+sel('Priority','priority',opts({low:'Low',medium:'Medium',high:'High'},r.priority))+sel('Category','category_id',options(S.categories,r.category_id))+sel('Series','series_id',options(S.series,r.series_id))+'</div>')+
+ panel('script','Write your reel','Keep the opening hook and complete voiceover together.',writing('Hook','hook',r.hook,'Start with a question or a surprising fact…')+writing('Script','script',r.script,'Write the voiceover here, including your CTA…'))+
+ panel('production','Research & production','Store sources, visual prompts and shooting notes.',writing('Research URLs (one per line)','reference_urls',r.reference_urls?.join('\n'),'https://…')+writing('AI / Google Flow prompts','ai_prompts',r.ai_prompts,'Scene-by-scene visual prompts…')+writing('Notes','notes',r.notes,'Shot list, edit notes, cover text…'))+
+ panel('publish','Ready to publish','Prepare your caption, schedule and published links.',writing('Caption','caption',r.caption,'Caption and hashtags…')+field('Publishing date','publish_date',r.publish_date,'date')+field('Instagram URL','instagram_url',r.instagram_url,'url')+field('YouTube URL','youtube_url',r.youtube_url,'url'))+
+ panel('affiliate','Affiliate links','Select products to associate with this reel.','<div class="reel-affiliate-head"><strong data-reel-selected></strong><small>'+S.links.length+' available</small></div>'+(affiliates?'<input type="search" id="reel-affiliate-search" placeholder="Find a product or platform…" aria-label="Search affiliate links" autocomplete="off"><div class="reel-affiliate-list">'+affiliates+'</div><p class="muted" data-reel-no-matches hidden>No matching products.</p>':'<p class="muted">No affiliate links yet.</p>'));
+ modal.classList.add('reel-editor');
+ modal.setAttribute('aria-labelledby','reel-editor-heading');
+ modal.innerHTML='<form id="reelform" data-id="'+esc(id)+'" novalidate><div class="reel-editor-header"><div class="reel-editor-heading"><div><small>REEL WORKSPACE</small><h2 id="reel-editor-heading">'+(id?'Edit reel':'New reel')+'</h2><p data-reel-title>'+esc(r.title||'Untitled reel')+'</p></div><button type="button" data-action="close" class="reel-editor-close" aria-label="Close reel editor" autofocus>✕</button></div><div class="reel-editor-tabs" role="tablist" aria-label="Reel editor sections">'+tabs.map(([key,label],i)=>'<button type="button" role="tab" id="reel-tab-'+key+'" aria-controls="reel-panel-'+key+'" aria-selected="'+(i===0)+'" tabindex="'+(i===0?0:-1)+'" data-reel-tab="'+key+'">'+label+'</button>').join('')+'</div></div><div class="reel-editor-scroll">'+sections+'</div><div class="reel-editor-footer"><div class="reel-editor-feedback" role="status" aria-live="polite" data-reel-feedback>'+(id?'All changes saved':'New reel · not saved yet')+'</div><div class="reel-editor-actions"><button type="button" class="secondary" data-action="close">Cancel</button><button type="submit" class="primary">Save reel</button></div></div></form>';
+ if(!modal.open)modal.showModal();
+ const form=modal.querySelector('#reelform'),scroll=form.querySelector('.reel-editor-scroll'),feedback=form.querySelector('[data-reel-feedback]');
+ const signature=()=>JSON.stringify(Array.from(new FormData(form).entries()));
+ const initial=signature();form.reelDirty=()=>signature()!==initial;
+ const message=(value,error=false)=>{feedback.textContent=value;feedback.classList.toggle('is-error',error);};
+ form.reelMessage=message;
+ function grow(el){if(el.hidden||!el.getClientRects().length)return;el.style.height='auto';el.style.height=Math.max(el.name==='script'?220:94,el.scrollHeight+3)+'px';}
+ function counter(el){const count=form.querySelector('[data-reel-count="'+el.name+'"]');if(count){const words=el.value.trim()?el.value.trim().split(/\s+/).length:0;count.textContent=words+' words · '+el.value.length+' characters';}}
+ function setTab(key,focus=false){
+  form.querySelectorAll('[data-reel-tab]').forEach(b=>{const active=b.dataset.reelTab===key;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;if(active&&focus)b.focus();});
+  form.querySelectorAll('.reel-editor-panel').forEach(p=>p.hidden=p.id!=='reel-panel-'+key);
+  scroll.scrollTop=0;form.querySelectorAll('[data-reel-grow]').forEach(grow);
+ }
+ form.reelShowField=el=>{const p=el?.closest('.reel-editor-panel');if(p){setTab(p.id.replace('reel-panel-',''));el.focus();el.scrollIntoView({block:'nearest'});}};
+ form.reelValidate=()=>{
+  const title=form.elements.namedItem('title');
+  if(!title.value.trim()){form.reelShowField(title);message('Enter a reel title.',true);return false;}
+  for(const name of ['reference_urls','instagram_url','youtube_url']){
+   const el=form.elements.namedItem(name),values=name==='reference_urls'?el.value.split(/\r?\n/).map(s=>s.trim()):[el.value.trim()];
+   if(values.some(v=>v&&!safeUrl(v))){form.reelShowField(el);message('Enter valid http or https URLs.',true);return false;}
+  }return true;
+ };
+ function selectedCount(){form.querySelector('[data-reel-selected]').textContent=form.querySelectorAll('[name=affiliate]:checked').length+' selected';}
+ function updateDirty(){message(form.reelDirty()?'Unsaved changes':id?'All changes saved':'New reel · not saved yet');}
+ form.addEventListener('input',e=>{
+  const el=e.target;
+  if(el.id==='reel-affiliate-search'){
+   const q=el.value.trim().toLowerCase();let found=0;form.querySelectorAll('[data-reel-affiliate]').forEach(row=>{row.hidden=!row.textContent.toLowerCase().includes(q);if(!row.hidden)found++;});form.querySelector('[data-reel-no-matches]').hidden=found!==0;return;
+  }
+  if(el.name==='title')form.querySelector('[data-reel-title]').textContent=el.value.trim()||'Untitled reel';
+  if(el.hasAttribute('data-reel-grow')){grow(el);counter(el);}selectedCount();updateDirty();
+ });
+ form.addEventListener('change',()=>{selectedCount();updateDirty();});
+ form.addEventListener('click',async e=>{
+  const tab=e.target.closest('[data-reel-tab]');if(tab){setTab(tab.dataset.reelTab);return;}
+  const copy=e.target.closest('[data-reel-copy]');if(copy){const value=form.elements.namedItem(copy.dataset.reelCopy)?.value||'';if(!value.trim()){message('Nothing to copy yet.');return;}try{await navigator.clipboard.writeText(value);message('Copied to clipboard');}catch{message('Copy unavailable. Select the text to copy it manually.',true);}}
+ });
+ form.querySelector('.reel-editor-tabs').addEventListener('keydown',e=>{const i=tabs.findIndex(([key])=>key===e.target.dataset.reelTab);if(i<0)return;let next;if(e.key==='ArrowRight')next=(i+1)%tabs.length;else if(e.key==='ArrowLeft')next=(i+tabs.length-1)%tabs.length;else if(e.key==='Home')next=0;else if(e.key==='End')next=tabs.length-1;else return;e.preventDefault();setTab(tabs[next][0],true);});
+ form.querySelectorAll('[data-reel-grow]').forEach(counter);selectedCount();
+ setTab('overview');form.querySelector('.reel-editor-close').focus({preventScroll:true});
+}
+function closeEditor(){if(S.busy)return;const form=modal.querySelector('#reelform');if(form?.reelDirty?.()&&!confirm('Discard unsaved reel changes?'))return;modal.close();}
+
 function linkForm(id=''){const l=S.links.find(x=>x.id===id)||{};const platform=l.platform||'';show(id?'Edit affiliate link':'New affiliate link','<form id="linkform" data-id="'+esc(id)+'">'+field('Product Name','product_name',l.product_name,'text',true)+area('Link','affiliate_url',l.affiliate_url,3)+'<small>Paste a URL or the full product sharing message. Only the link will be saved.</small>'+sel('Platform','platform',platformOptions(platform))+'<div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save link</button></div></form>');modal.querySelector('[name=platform]').required=true;const linkInput=modal.querySelector('[name=affiliate_url]');linkInput.required=true;linkInput.placeholder='Paste product link or shared text…'}
 async function write(table,id,body){const q=db.from(table);const data=id?await q.update(body).eq('id',id).eq('workspace_id',S.workspace.id).select('id').single():await q.insert({...body,workspace_id:S.workspace.id}).select('id').single();return check(data).id}
 function validateUrls(values){if(values.some(x=>x&&!safeUrl(x)))throw Error('Use valid http or https URLs.')}
-document.addEventListener('submit',async e=>{e.preventDefault();if(S.busy)return;const form=e.target,fd=new FormData(form),v=Object.fromEntries(fd),id=form.dataset.id||'';S.busy=true;const submit=form.querySelector('[type=submit]');if(submit)submit.disabled=true;
+document.addEventListener('submit',async e=>{e.preventDefault();if(S.busy)return;const form=e.target;if(form.id==='reelform'&&!form.reelValidate?.())return;const fd=new FormData(form),v=Object.fromEntries(fd),id=form.dataset.id||'';S.busy=true;const submit=form.querySelector('[type=submit]');if(submit)submit.disabled=true;if(form.id==='reelform'){form.reelMessage?.('Saving reel…');if(submit)submit.textContent='Saving…';}
 try{
  if(form.id==='authform'){const email=v.email?.trim(),password=v.password,redirectTo=location.origin+'/';
  if(S.recovery){check(await db.auth.updateUser({password}));S.recovery=false;toast('Password updated');await load()}
@@ -517,7 +575,7 @@ try{
  const reelId=await write('reel_ideas',id,v);const prev=S.joins.filter(j=>j.reel_id===reelId).map(j=>j.affiliate_id);const add=ids.filter(x=>!prev.includes(x)),remove=prev.filter(x=>!ids.includes(x));try{if(add.length)check(await db.from('reel_affiliates').insert(add.map(x=>({workspace_id:S.workspace.id,reel_id:reelId,affiliate_id:x}))));if(remove.length)check(await db.from('reel_affiliates').delete().eq('workspace_id',S.workspace.id).eq('reel_id',reelId).in('affiliate_id',remove));}catch(err){modal.close();await load();throw Error('Reel saved, but some affiliate associations could not be updated: '+err.message)}modal.close();await load();toast('Reel saved');
  }else if(form.id==='linkform'){v.product_name=v.product_name.trim();if(!v.product_name)throw Error('Enter a product name.');v.affiliate_url=extractAffiliateUrl(v.affiliate_url);if(!S.platforms.some(p=>p.name===v.platform))throw Error('Select an available affiliate platform.');await write('affiliate_links',id,v);modal.close();await load();toast('Affiliate link saved')}
  else if(form.id==='taxonomyform'){const name=v.name.trim(),table=v.table,info=taxonomyInfo[table];if(!info||!name||name.length>80)throw Error('Enter a valid name (up to 80 characters).');if(info.items().some(r=>r.id!==id&&r.name.toLowerCase()===name.toLowerCase()))throw Error('This name already exists.');await write(table,id,{name});modal.close();await load();toast(id?'Updated':'Added')}
-}catch(err){fail(err)}finally{S.busy=false;if(submit)submit.disabled=false}});
+}catch(err){if(form.id==='reelform'&&modal.open&&form.isConnected)form.reelMessage?.(err?.message||'Could not save reel.',true);fail(err)}finally{S.busy=false;if(submit){submit.disabled=false;if(form.id==='reelform')submit.textContent='Save reel';}}});
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.query=e.target.value;refreshResults()}});
 document.addEventListener('change',e=>{if(e.target.id==='ra-range'||e.target.id==='ra-sort'){if(e.target.id==='ra-range')S.reelRange=Number(e.target.value);else S.reelSort=e.target.value;const current=root.querySelector('.ra-section');if(current){const temp=document.createElement('div');temp.innerHTML=reelAnalytics();current.replaceWith(temp.firstElementChild);}return;}if(e.target.id==='filter'){S.filter=e.target.value;refreshResults()}else if(e.target.id==='show-account-passwords'){const form=e.target.closest('#passwordform');form?.querySelectorAll('input[autocomplete$="password"]').forEach(input=>input.type=e.target.checked?'text':'password')}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,id=b.dataset.id;try{
@@ -556,7 +614,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  else if(a==='goToReels'){modal.close();S.tab='Reel ideas';S.query='';S.filter='all';render();}
  else if(a==='newReel')reelForm('',id);else if(a==='editReel')reelForm(id);
  else if(a==='newLink')linkForm();else if(a==='editLink')linkForm(id);
- else if(a==='close'){if(!S.busy)modal.close()}
+ else if(a==='close'){closeEditor()}
  else if(a==='copy'){const l=S.links.find(x=>x.id===id);await navigator.clipboard.writeText(l.affiliate_url);toast('Affiliate link copied')}
  else if(a==='unscheduleReel'){
   if(S.busy)return;
@@ -650,8 +708,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&!refreshing)reset();});
 })();
 
-modal.addEventListener('cancel',e=>{if(S.busy)e.preventDefault()});
-modal.addEventListener('close',()=>{modal.querySelector('#passwordform')?.reset();});
+modal.addEventListener('cancel',e=>{if(S.busy){e.preventDefault();return;}if(modal.classList.contains('reel-editor')){e.preventDefault();closeEditor();}});
+modal.addEventListener('close',()=>{if(!modal.open){modal.classList.remove('reel-editor');modal.removeAttribute('aria-labelledby');}modal.querySelector('#passwordform')?.reset();});
 if(!db){root.innerHTML='<main class="auth"><h1>Unable to start HRD Studio</h1><p>Refresh to reload the Supabase connection.</p></main>'}
 else{
  db.auth.onAuthStateChange((event,session)=>{
