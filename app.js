@@ -10,7 +10,7 @@ if(location.pathname.replace(/\/$/,'')==='/meta-connect'){
 const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],snapshots:[],analyticsError:'',refreshingInstagram:false,instagramNotice:'',joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
 let authReady=false, authRevision=0, authInitPending=null;
-function clearWorkspace(){S.liveFollower=null;S.liveFollowerBusy=false;S.liveFollowerError=false;S.liveFollowerAttempt=0;S.dmCampaigns=[];S.dmDeliveries=[];S.dmLoading=false;S.dmError='';if(S.tab==='Auto DM')S.tab='Dashboard';S.testMedia='';S.webhookStatus='';S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
+function clearWorkspace(){S.reelDaily=[];S.reelAnalyticsError='';S.reelRange=0;S.reelSort='views';S.syncingReels=false;S.liveFollower=null;S.liveFollowerBusy=false;S.liveFollowerError=false;S.liveFollowerAttempt=0;S.dmCampaigns=[];S.dmDeliveries=[];S.dmLoading=false;S.dmError='';if(S.tab==='Auto DM')S.tab='Dashboard';S.testMedia='';S.webhookStatus='';S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
 function storageAvailable(){try{const k='hrd-storage-test';localStorage.setItem(k,'1');localStorage.removeItem(k);return true}catch{return false}}
 function showSessionError(error){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not restore session</h1><p>'+esc(error?.message||'Check your connection and try again.')+'</p>'+btn('Retry','restoreSession','','primary')+'</div></main>'}
 const statuses={idea:'Idea',researching:'Researching',script_ready:'Script ready',shooting:'Shooting',editing:'Editing',ready_to_publish:'Ready to publish',published:'Published'};
@@ -70,7 +70,7 @@ async function load({preserveOnError=false}={}){
  if(S.session?.user.id!==uid||authRevision!==revision)return;
  [S.reels,S.links,S.categories,S.series,S.joins,S.platforms]=results.map(check);S.platforms.sort((a,b)=>a.name.localeCompare(b.name));
  await loadApprovals(w,uid,revision);
- await loadAnalytics(w,uid,revision);
+ await Promise.all([loadAnalytics(w,uid,revision),loadReelAnalytics(w,uid,revision)]);
  if(S.session?.user.id!==uid||authRevision!==revision)return;
  S.reels.sort((a,b)=>b.updated_at.localeCompare(a.updated_at)); S.links.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
  S.categories.sort((a,b)=>a.name.localeCompare(b.name));S.series.sort((a,b)=>a.name.localeCompare(b.name));render();if(metaCallback)void finishMeta();else if(liveFollowerVisible())void refreshLiveFollowers();return true;
@@ -241,6 +241,7 @@ async function syncInstagramReels(){
   const data=await res.json().catch(()=>null);
   if(!res.ok||!data)throw Error(data?.error||'Could not sync reels.');
   if(S.workspace?.id!==w||S.session?.user.id!==uid)return;
+  await loadReelAnalytics(w,uid,authRevision);if(S.workspace?.id!==w||S.session?.user.id!==uid)return;
   S.reelSyncStatus=data.reels+' reels synced · '+data.verified+' view counts refreshed.'+(data.warning?' '+data.warning:'');toast(S.reelSyncStatus);
  }catch(e){if(S.workspace?.id===w&&S.session?.user.id===uid){S.reelSyncStatus=e.message;fail(e)}}
  finally{S.syncingReels=false;if(S.workspace?.id===w&&S.session?.user.id===uid)render()}
@@ -324,6 +325,57 @@ function chartFor(rows){
  return '<div class="growth-chart"><div class="chart-ticks"><span>'+countFormat(max)+'</span><span>'+countFormat(min)+'</span></div><div class="chart-plot"><svg viewBox="0 0 320 140" preserveAspectRatio="none" role="img" aria-label="Follower history line chart"><path d="M16 12H304 M16 68H304 M16 124H304" stroke="#e9dfd4" stroke-dasharray="3 5" fill="none"/><polygon points="16,124 '+points+' 304,124" fill="#843e3210"/><polyline points="'+points+'" fill="none" stroke="#843e32" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/><circle cx="'+x(vals.length-1)+'" cy="'+y(vals[vals.length-1])+'" r="3.5" fill="#843e32"/></svg><div class="chart-dates"><span>'+esc(rows[0].snapshot_date)+'</span><span>'+esc(rows[rows.length-1].snapshot_date)+'</span></div></div></div>';
 }
 function sourceLabel(source){return source==='meta'?'Meta':source==='apify'?'Apify':source==='manual'?'Manual':'Unknown'}
+
+async function loadReelAnalytics(w,uid,revision){
+ try{
+  const r=check(await db.from('instagram_reel_daily').select('snapshot_date,synced_at,reels').eq('workspace_id',w).order('snapshot_date',{ascending:false}).limit(91));
+  if(S.workspace?.id===w&&S.session?.user.id===uid&&authRevision===revision){S.reelDaily=r;S.reelAnalyticsError='';}
+ }catch(e){if(S.workspace?.id===w&&S.session?.user.id===uid&&authRevision===revision)S.reelAnalyticsError=e.message;}
+}
+const igMetric=v=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
+const igNum=v=>igMetric(v)?countFormat(v):'—';
+const igLink=r=>/^https:\/\/www\.instagram\.com\/(?:reel|p)\/[A-Za-z0-9_-]+\/?$/.test(r?.permalink||'')?r.permalink:'';
+const igCover=v=>{try{const u=new URL(v);return u.protocol==='https:'&&/(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(u.hostname)?u.href:'';}catch{return '';}};
+const igTitle=r=>String(r.caption||'Untitled reel').split('\n')[0].slice(0,110);
+const igDate=v=>Number.isFinite(Date.parse(v))?new Date(v).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'}):'Unknown date';
+const igSum=(rs,k)=>{const known=rs.filter(r=>igMetric(r[k]));return {value:known.length?known.reduce((n,r)=>n+r[k],0):null,known:known.length};};
+function reelSummary(rs){
+ const views=rs.filter(r=>igMetric(r.views)).map(r=>r.views).sort((a,b)=>a-b),n=views.length,total=views.reduce((a,b)=>a+b,0);
+ return {n,total:n?total:null,avg:n?Math.round(total/n):null,median:n?(views[Math.floor((n-1)/2)]+views[Math.floor(n/2)])/2:null,max:n?views[n-1]:null};
+}
+const igStatsCard=(label,value,detail='')=>'<div class="metric"><small>'+esc(label)+'</small><strong>'+igNum(value)+'</strong>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</div>';
+function reelAnalytics(){
+ const daily=S.reelDaily||[],latest=daily[0],all=(latest?.reels||[]).filter(r=>igLink(r)),days=Number(S.reelRange||0),cutoff=Date.now()-days*86400000;
+ const rs=all.filter(r=>!days||Date.parse(r.posted_at)>=cutoff),s=reelSummary(rs),full=reelSummary(all);
+ const keys=['likes','comments','shares','saves','reach'],labels=['Likes','Comments','Shares','Saves','Sum of reel reach'];
+ const sort=S.reelSort||'views',rank=rs.slice().sort((a,b)=>sort==='latest'?Date.parse(b.posted_at)-Date.parse(a.posted_at):(igMetric(b[sort])?b[sort]:-1)-(igMetric(a[sort])?a[sort]:-1));
+ const top=rs.filter(r=>igMetric(r.views)).slice().sort((a,b)=>b.views-a.views).slice(0,5);
+ const period=days||90,dayLimit=new Date(Date.now()-period*86400000).toISOString().slice(0,10);
+ // Historical trend is account-wide and compares the same currently tracked reels;
+ // missing counts or newly published reels are not silently treated as zero.
+ const points=daily.filter(d=>d.snapshot_date>=dayLimit).slice().reverse().map(d=>{
+  const t=reelSummary(d.reels||[]);
+  return t.n===(d.reels||[]).length&&t.n>0?{snapshot_date:d.snapshot_date,followers:t.total,coverage:t.n}:null;
+ }).filter(Boolean);
+ const trend=points.length>=2?chartFor(points).replace('Follower history line chart','Recorded total reel views line chart'):'<p class="muted analytics-empty">View trends need at least two recorded days. Your first snapshot is saved; sync on future days to build the chart.</p>';
+ const last=points.at(-1),first=points[0],delta=points.length>=2?last.followers-first.followers:null;
+ const options=(o,v)=>Object.entries(o).map(([k,t])=>'<option value="'+esc(k)+'" '+(String(v)===k?'selected':'')+'>'+esc(t)+'</option>').join('');
+ const bars=top.map(r=>'<div class="ra-bar"><a href="'+esc(igLink(r))+'" target="_blank" rel="noopener noreferrer">'+esc(igTitle(r))+'</a><strong>'+igNum(r.views)+'</strong><i><b style="width:'+Math.max(1,r.views/Math.max(1,s.max)*100).toFixed(1)+'%"></b></i></div>').join('');
+ const rows=rank.map(r=>{
+  const cover=igCover(r.thumbnail_url);
+  const detail=[['Views','views'],['Likes','likes'],['Comments','comments'],['Shares','shares'],['Saves','saves'],['Reach','reach']].map(([t,k])=>'<div><small>'+t+'</small><strong>'+igNum(r[k])+'</strong></div>').join('');
+  const history=daily.slice().reverse().map(d=>{const p=d.reels?.find(x=>x.permalink===r.permalink);return igMetric(p?.views)?{snapshot_date:d.snapshot_date,followers:p.views}:null;}).filter(Boolean);
+  return '<details class="ra-reel"><summary><div class="ra-thumb">'+(cover?'<img src="'+esc(cover)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">':'<span>▶</span>')+'</div><div class="ra-reel-title"><strong>'+esc(igTitle(r))+'</strong><small>'+esc(igDate(r.posted_at))+'</small></div><strong class="ra-reel-views">'+igNum(r.views)+'</strong></summary><div class="ra-reel-detail"><div class="ra-reel-grid">'+detail+'</div><small>Views recorded '+esc(igDate(r.views_updated_at))+' · Engagement recorded '+esc(r.engagement_updated_at?igDate(r.engagement_updated_at):'not yet')+'</small><h3>Reel view trend</h3>'+(history.length>=2?chartFor(history).replace('Follower history line chart','Reel views history'):'<p class="muted">Not enough recorded days yet.</p>')+'<a class="secondary" href="'+esc(igLink(r))+'" target="_blank" rel="noopener noreferrer">Open on Instagram ↗</a></div></details>';
+ }).join('');
+ return '<section class="ra-section"><div class="sectionhead"><div><h2>Reel analytics</h2><p class="muted">Performance across published Instagram reels</p></div>'+(S.isAdmin?(S.syncingReels?'<button class="primary" disabled>Syncing…</button>':btn('Sync reels','syncInstagramReels','','primary')):'')+'</div><p class="meta" aria-live="polite">'+esc(S.reelSyncStatus||(latest?'Saved '+new Date(latest.synced_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · Up to 50 synced reels':'No reel data yet'))+'</p>'+(S.reelAnalyticsError?'<p class="meta">'+esc(S.reelAnalyticsError)+'</p>':'')+
+ '<div class="ra-filters"><label>Published within<select id="ra-range">'+options({0:'All time',7:'7 days',30:'30 days',90:'90 days'},days)+'</select></label><label>Sort reels<select id="ra-sort">'+options({views:'Most viewed',latest:'Latest',likes:'Most liked',comments:'Most commented',shares:'Most shared',saves:'Most saved',reach:'Highest reach'},sort)+'</select></label></div>'+
+ '<div class="ra-metrics">'+igStatsCard('Reels',rs.length)+igStatsCard('Lifetime views',s.total,s.n+' of '+rs.length+' reels')+igStatsCard('Average views',s.avg)+igStatsCard('Median views',s.median)+igStatsCard('Highest views',s.max)+igStatsCard('All synced views',full.total,all.length+' reels')+'</div>'+
+ '<div class="panel ra-panel"><h2>Recorded views trend</h2><p class="meta">Account-wide total of synced reels · '+period+' days. Changes can include new reels or catalogue changes.</p>'+(delta!==null?'<p class="ra-delta">'+(delta>=0?'+':'')+countFormat(delta)+' views between snapshots</p>':'')+trend+'</div>'+
+ '<div class="panel ra-panel"><h2>Engagement</h2><p class="meta">Lifetime totals for selected reels; missing metrics are not counted. Summed reach is not unique account reach.</p><div class="ra-metrics">'+keys.map((k,i)=>{const t=igSum(rs,k);return igStatsCard(labels[i],t.value,t.known+' of '+rs.length+' reels');}).join('')+'</div></div>'+
+ '<div class="panel ra-panel"><h2>Top 5 reels by views</h2>'+(bars||'<p class="muted">No verified views in this period.</p>')+'</div>'+
+ '<div class="panel ra-panel"><h2>Reel library · '+rank.length+'</h2><p class="meta">Tap a reel to see its individual metrics and trend.</p>'+(rows||'<p class="muted">No reels in this period.</p>')+'</div></section>';
+}
+
 function analytics(){
  const latest=S.snapshots[0],g7=growthSince(7),g30=growthSince(30);
  const followerTotal=followerDisplay().n;
@@ -338,7 +390,7 @@ function analytics(){
  (S.analyticsError?'<div class="panel"><p>'+esc(S.analyticsError)+'</p>'+btn('Retry','reload')+'</div>':'')+
  '<div class="panel analytics-hero"><div class="hrd-ig-heading"><div class="analytics-eyebrow">INSTAGRAM · FOLLOWERS</div>'+liveFollowerBadge()+'</div><div class="analytics-count">'+followerNumber()+'</div>'+followerTimestamp()+actions+'</div>'+
  '<div class="analytics-metrics"><div class="metric"><small>7-day growth</small>'+change(g7)+'</div><div class="metric"><small>30-day growth</small>'+change(g30)+'</div></div>'+
- '<div class="panel"><h2>Follower trend · 30 days</h2>'+chartFor(recent)+'</div>'+milestoneCard+'<div class="panel analytics-history"><h2>Daily history</h2>'+(history||'<p class="muted">No snapshots yet.</p>')+'</div>';
+ '<div class="panel"><h2>Follower trend · 30 days</h2>'+chartFor(recent)+'</div>'+milestoneCard+reelAnalytics()+'<div class="panel analytics-history"><h2>Daily history</h2>'+(history||'<p class="muted">No snapshots yet.</p>')+'</div>';
 }
 async function refreshInstagram(){
  if(!S.session||!S.workspace||S.refreshingInstagram)return;
@@ -467,7 +519,7 @@ try{
  else if(form.id==='taxonomyform'){const name=v.name.trim(),table=v.table,info=taxonomyInfo[table];if(!info||!name||name.length>80)throw Error('Enter a valid name (up to 80 characters).');if(info.items().some(r=>r.id!==id&&r.name.toLowerCase()===name.toLowerCase()))throw Error('This name already exists.');await write(table,id,{name});modal.close();await load();toast(id?'Updated':'Added')}
 }catch(err){fail(err)}finally{S.busy=false;if(submit)submit.disabled=false}});
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.query=e.target.value;refreshResults()}});
-document.addEventListener('change',e=>{if(e.target.id==='filter'){S.filter=e.target.value;refreshResults()}else if(e.target.id==='show-account-passwords'){const form=e.target.closest('#passwordform');form?.querySelectorAll('input[autocomplete$="password"]').forEach(input=>input.type=e.target.checked?'text':'password')}});
+document.addEventListener('change',e=>{if(e.target.id==='ra-range'||e.target.id==='ra-sort'){if(e.target.id==='ra-range')S.reelRange=Number(e.target.value);else S.reelSort=e.target.value;const current=root.querySelector('.ra-section');if(current){const temp=document.createElement('div');temp.innerHTML=reelAnalytics();current.replaceWith(temp.firstElementChild);}return;}if(e.target.id==='filter'){S.filter=e.target.value;refreshResults()}else if(e.target.id==='show-account-passwords'){const form=e.target.closest('#passwordform');form?.querySelectorAll('input[autocomplete$="password"]').forEach(input=>input.type=e.target.checked?'text':'password')}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,id=b.dataset.id;try{
  if(a==='authmode'){S.mode=id;auth()}else if(a==='logout'){check(await db.auth.signOut());S.recovery=false;S.mode='login';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close();auth()}
  else if(a==='reload')await load();
