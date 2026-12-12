@@ -469,7 +469,7 @@ function dmHistory(id){
 const navs=[['Dashboard','home'],['Reel ideas','reels'],['Affiliate links','link'],['Calendar','calendar'],['Analytics','analytics'],['Auto DM','dm'],['Settings','settings']];
 function render(){if(!S.workspace)return;root.innerHTML='<div class="layout"><aside>'+brand+'<nav>'+navs.filter(([t])=>t!=='Auto DM'||S.isAdmin).map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span>'+t+'</button>').join('')+'</nav><div class="sidebarfoot"><small>CREATOR WORKSPACE</small><p>'+esc(S.workspace.name)+'</p></div></aside><main class="main"><header><div class="mobilebrand">'+brand+'</div><span class="desktoplabel">ContentManager / '+esc(S.tab)+'</span><button class="avatar" title="Settings" data-action="nav" data-id="Settings">'+esc((S.session.user.email||'H')[0].toUpperCase())+'</button></header><div class="content">'+({Dashboard:dashboard,'Reel ideas':reels,'Affiliate links':links,Calendar:calendar,Analytics:analytics,'Auto DM':dmDashboard,Settings:settings}[S.tab]||dashboard)()+'</div></main><nav class="bottom">'+navs.filter(([t])=>t!=='Auto DM'||S.isAdmin).map(([t,i])=>'<button class="'+(t===S.tab?'selected':'')+'" data-action="nav" data-id="'+t+'"><span>'+uiIcon(i)+'</span><small>'+({Dashboard:'Home','Reel ideas':'Reels','Affiliate links':'Links',Calendar:'Calendar',Analytics:'Stats','Auto DM':'Auto DM',Settings:'Settings'}[t])+'</small></button>').join('')+'</nav></div>'}
 function refreshResults(){const temp=document.createElement('div');temp.innerHTML=S.tab==='Reel ideas'?reels():links();document.getElementById('results')?.replaceWith(temp.querySelector('#results'))}
-function show(title,body){modal.classList.remove('reel-editor');modal.removeAttribute('aria-labelledby');modal.innerHTML='<div class="modalhead"><h2>'+esc(title)+'</h2>'+btn('✕','close')+'</div>'+body;if(!modal.open)modal.showModal()}
+function show(title,body){modal.reelViewportCleanup?.();modal.reelViewportCleanup=null;modal.classList.remove('reel-editor');modal.removeAttribute('aria-labelledby');modal.innerHTML='<div class="modalhead"><h2>'+esc(title)+'</h2>'+btn('✕','close')+'</div>'+body;if(!modal.open)modal.showModal()}
 function scheduleReelForm(date=''){
  const eligible=S.reels.filter(r=>r.status!=='published').slice().sort((a,b)=>a.title.localeCompare(b.title));
  const back=btn('Cancel','close');
@@ -500,12 +500,47 @@ function reelForm(id='',preset=''){
  const initial=signature();form.reelDirty=()=>signature()!==initial;
  const message=(value,error=false)=>{feedback.textContent=value;feedback.classList.toggle('is-error',error);};
  form.reelMessage=message;
- function grow(el){if(el.hidden||!el.getClientRects().length)return;el.style.height='auto';el.style.height=Math.max(el.name==='script'?220:94,el.scrollHeight+3)+'px';}
+ function grow(el){
+  if(el.hidden||!el.getClientRects().length)return;
+  const previous=scroll.scrollTop;
+  el.style.height='auto';
+  el.style.height=Math.max(el.name==='script'?220:94,el.scrollHeight+3)+'px';
+  // Avoid jumping to the top when resizing a caption in a scrolled panel.
+  if(el.name==='caption'&&Math.abs(scroll.scrollTop-previous)>1)scroll.scrollTop=previous;
+ }
+ // On iOS the keyboard can shrink the visual viewport without changing 100dvh.
+ const viewport=window.visualViewport;
+ const viewportEvents=new AbortController();
+ let viewportFrame=0;
+ function fitEditorViewport(){
+  if(!modal.open||!form.isConnected||!modal.classList.contains('reel-editor'))return;
+  const mobile=window.matchMedia('(max-width: 640px), (hover: none) and (pointer: coarse)').matches;
+  if(!mobile||!viewport){modal.style.removeProperty('--reel-viewport-height');modal.style.removeProperty('--reel-viewport-top');return;}
+  modal.style.setProperty('--reel-viewport-height',Math.floor(viewport.height)+'px');
+  modal.style.setProperty('--reel-viewport-top',Math.max(0,Math.round(viewport.offsetTop))+'px');
+ }
+ function scheduleViewportFit(){
+  cancelAnimationFrame(viewportFrame);
+  viewportFrame=requestAnimationFrame(fitEditorViewport);
+ }
+ function stopViewportFit(){
+  cancelAnimationFrame(viewportFrame);viewportEvents.abort();
+  modal.style.removeProperty('--reel-viewport-height');modal.style.removeProperty('--reel-viewport-top');
+ }
+ if(typeof modal.reelViewportCleanup==='function')modal.reelViewportCleanup();
+ modal.reelViewportCleanup=stopViewportFit;
+ viewport?.addEventListener('resize',scheduleViewportFit,{signal:viewportEvents.signal});
+ viewport?.addEventListener('scroll',scheduleViewportFit,{signal:viewportEvents.signal});
+ window.addEventListener('resize',scheduleViewportFit,{signal:viewportEvents.signal});
+ form.addEventListener('focusin',scheduleViewportFit);
+ form.addEventListener('focusout',scheduleViewportFit);
+ fitEditorViewport();
  function counter(el){const count=form.querySelector('[data-reel-count="'+el.name+'"]');if(count){const words=el.value.trim()?el.value.trim().split(/\s+/).length:0;count.textContent=words+' words · '+el.value.length+' characters';}}
  function setTab(key,focus=false){
   form.querySelectorAll('[data-reel-tab]').forEach(b=>{const active=b.dataset.reelTab===key;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;if(active&&focus)b.focus();});
   form.querySelectorAll('.reel-editor-panel').forEach(p=>p.hidden=p.id!=='reel-panel-'+key);
-  scroll.scrollTop=0;form.querySelectorAll('[data-reel-grow]').forEach(grow);
+  form.dataset.reelSection=key;
+  scroll.scrollTop=0;form.querySelectorAll('[data-reel-grow]').forEach(grow);scheduleViewportFit();
  }
  form.reelShowField=el=>{const p=el?.closest('.reel-editor-panel');if(p){setTab(p.id.replace('reel-panel-',''));el.focus();el.scrollIntoView({block:'nearest'});}};
  form.reelValidate=()=>{
@@ -709,7 +744,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
 })();
 
 modal.addEventListener('cancel',e=>{if(S.busy){e.preventDefault();return;}if(modal.classList.contains('reel-editor')){e.preventDefault();closeEditor();}});
-modal.addEventListener('close',()=>{if(!modal.open){modal.classList.remove('reel-editor');modal.removeAttribute('aria-labelledby');}modal.querySelector('#passwordform')?.reset();});
+modal.addEventListener('close',()=>{if(!modal.open){modal.reelViewportCleanup?.();modal.reelViewportCleanup=null;modal.classList.remove('reel-editor');modal.removeAttribute('aria-labelledby');}modal.querySelector('#passwordform')?.reset();});
 if(!db){root.innerHTML='<main class="auth"><h1>Unable to start HRD Studio</h1><p>Refresh to reload the Supabase connection.</p></main>'}
 else{
  db.auth.onAuthStateChange((event,session)=>{
