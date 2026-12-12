@@ -217,3 +217,32 @@ dialog.reel-editor{padding:0;width:min(94vw,850px);height:min(88dvh,900px);max-h
 @media(max-width:1050px){.rs-layout{grid-template-columns:minmax(240px,.9fr) minmax(0,1.2fr)}.rs-compose,.rs-queue,.rs-guide{padding:16px}}
 @media(max-width:800px){.rs-layout{grid-template-columns:1fr}.rs-page{gap:14px}.rs-compose .research-engines{grid-template-columns:repeat(2,minmax(0,1fr))}.rs-engine-tag{display:none}}
 @media(max-width:480px){.rs-page .research-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.rs-page .research-kpis>div{padding:11px}.rs-page .research-kpis strong{font-size:1.4rem}.rs-compose,.rs-queue,.rs-guide{padding:13px;border-radius:14px}.rs-header{align-items:flex-start}.rs-header h1{font-size:1.5rem}.rs-header p{font-size:.76rem}.rs-compose .research-engines{grid-template-columns:1fr}.rs-engine-tag{display:block}.rs-page .research-job{padding:11px}.rs-page .research-state{font-size:.65rem;padding:5px 7px}.rs-job-title{font-size:.88rem}.rs-page .research-job-actions button{min-height:38px}.rs-page .research-times{grid-template-columns:1fr}.rs-page .research-eta{grid-column:auto}}
+
+
+/* Research execution details: restore explicit layout and spacing */
+.rs-page .research-progress{display:grid;gap:12px;padding:14px;background:#f8f4ee;border:1px solid #ece3d8;border-radius:11px;min-width:0;font-size:.82rem;line-height:1.5}
+.rs-page .research-progress-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.rs-page .research-progress-heading>strong{font-size:.9rem;line-height:1.4;color:#40362f}
+.rs-page .research-progress>.meta{margin:0;line-height:1.5;overflow-wrap:anywhere}
+.rs-page .research-track{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.rs-page .research-track>span{display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:4px 8px;border:1px solid #e1d8cc;border-radius:7px;background:#fffdfa;color:#73685e;font-size:.7rem;font-weight:600;line-height:1.35;white-space:normal}
+.rs-page .research-track>span.visited{background:#e9f1e8;border-color:#d1dfce;color:#376746}
+.rs-page .research-track>span.visited::before{content:'✓';font-weight:750}
+.rs-page .research-track>span.current{background:#f3e3cc;border-color:#d8ba8b;color:#79541c}
+.rs-page .research-track>span.current::before{content:'●';font-size:.6rem}
+.rs-page .research-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
+.rs-page .research-times>div{display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:#fffdfa;border:1px solid #e8ded2;border-radius:8px;padding:10px;min-width:0}
+.rs-page .research-times small{display:block;font-size:.7rem;line-height:1.4;color:#80736a}
+.rs-page .research-times strong{display:block;font-size:.83rem;font-weight:650;line-height:1.45;overflow-wrap:anywhere;min-width:0;font-variant-numeric:tabular-nums}
+.rs-page .research-times .research-eta{grid-column:1/-1}
+.rs-page .research-log{border-top:1px solid #e5dbcf;padding-top:8px;margin:0;min-width:0}
+.rs-page .research-log>summary{font-size:.78rem;font-weight:650;line-height:1.5;padding:3px 0;min-height:30px}
+.rs-page .research-log[open]>summary{margin-bottom:8px}
+.rs-page .research-event{display:grid;grid-template-columns:minmax(100px,.7fr) minmax(0,1.5fr);gap:8px 14px;align-items:start;padding:10px 0;border-top:1px solid #e8ded2;min-width:0}
+.rs-page .research-event time{font-size:.73rem;line-height:1.45;color:#80736a;font-variant-numeric:tabular-nums}
+.rs-page .research-event>div{min-width:0}
+.rs-page .research-event strong{display:block;font-size:.8rem;line-height:1.45;color:#40362f}
+.rs-page .research-event p{font-size:.77rem;line-height:1.5;margin:3px 0 0;color:#75685e;overflow-wrap:anywhere;white-space:pre-wrap}
+.rs-page .rs-detail-body>.rs-full-brief{padding:9px 11px;background:#faf7f1;border-radius:8px}
+.rs-page .rs-more-actions{padding-top:3px;gap:8px}
+@media(max-width:480px){.rs-page .research-progress{padding:10px;gap:10px}.rs-page .research-times{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.rs-page .research-times>div{padding:8px}.rs-page .research-times strong{font-size:.76rem}.rs-page .research-event{grid-template-columns:1fr;gap:3px}.rs-page .research-track>span{font-size:.67rem;padding:4px 7px}}
