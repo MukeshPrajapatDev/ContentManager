@@ -10,7 +10,7 @@ if(location.pathname.replace(/\/$/,'')==='/meta-connect'){
 const db=window.supabase?.createClient('https://vfyfznyodayjbrfvfwbm.supabase.co',"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const S={session:null,workspace:null,reels:[],links:[],categories:[],series:[],platforms:[],snapshots:[],analyticsError:'',refreshingInstagram:false,instagramNotice:'',joins:[],isAdmin:false,requests:[],members:[],adminError:'',tab:'Dashboard',query:'',filter:'all',board:false,month:new Date(),recovery:false,mode:'login',busy:false};
 let authReady=false, authRevision=0, authInitPending=null;
-function clearWorkspace(){S.researchRequests=[];S.researchGuide=null;S.researchLoading=false;S.researchError='';if(S.tab==='AI Research')S.tab='Dashboard';S.reelDaily=[];S.reelAnalyticsError='';S.reelRange=0;S.reelSort='views';S.syncingReels=false;S.liveFollower=null;S.liveFollowerBusy=false;S.liveFollowerError=false;S.liveFollowerAttempt=0;S.dmCampaigns=[];S.dmDeliveries=[];S.dmLoading=false;S.dmError='';if(S.tab==='Auto DM')S.tab='Dashboard';S.testMedia='';S.webhookStatus='';S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
+function clearWorkspace(){S.researchRequests=[];S.researchGuide=null;S.geminiReady=false;S.researchFilter='all';S.researchLoading=false;S.researchError='';if(S.tab==='AI Research')S.tab='Dashboard';S.reelDaily=[];S.reelAnalyticsError='';S.reelRange=0;S.reelSort='views';S.syncingReels=false;S.liveFollower=null;S.liveFollowerBusy=false;S.liveFollowerError=false;S.liveFollowerAttempt=0;S.dmCampaigns=[];S.dmDeliveries=[];S.dmLoading=false;S.dmError='';if(S.tab==='Auto DM')S.tab='Dashboard';S.testMedia='';S.webhookStatus='';S.reelSyncStatus='';S.metaVerification='';S.isAdmin=false;S.requests=[];S.members=[];S.adminError='';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];S.platforms=[];S.snapshots=[];S.analyticsError='';S.refreshingInstagram=false;S.instagramNotice='';if(modal.open)modal.close()}
 function storageAvailable(){try{const k='hrd-storage-test';localStorage.setItem(k,'1');localStorage.removeItem(k);return true}catch{return false}}
 function showSessionError(error){root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not restore session</h1><p>'+esc(error?.message||'Check your connection and try again.')+'</p>'+btn('Retry','restoreSession','','primary')+'</div></main>'}
 const statuses={idea:'Idea',researching:'Researching',script_ready:'Script ready',shooting:'Shooting',editing:'Editing',ready_to_publish:'Ready to publish',published:'Published'};
@@ -468,8 +468,17 @@ function dmHistory(id){
 
 
 const researchCategories={auto:'Discover automatically',rituals:'Wedding rituals',folk:'Folk stories',heritage:'Rajasthan heritage',music:'Folk music',jewellery:'Traditional jewellery',language:'Rajasthani language',custom:'Custom topic'};
-const researchStatuses={pending:'Queued',researching:'Researching',completed:'Completed',failed:'Needs attention'};
-const researchFields='id,category,topic,status,created_at,started_at,finished_at,attempts,result_reel_id,report';
+const researchStatuses={pending:'Queued',researching:'Researching',gemini_running:'Researching now',completed:'Completed',failed:'Needs attention',cancelled:'Cancelled'};
+const researchFields='id,category,topic,status,engine,created_at,started_at,finished_at,attempts,result_reel_id,report';
+async function researchApi(body){
+ if(!S.isAdmin||!S.workspace)throw Error('Administrator access required.');
+ const session=check(await db.auth.getSession()).session;
+ if(!session)throw Error('Sign in again.');
+ const r=await fetch('https://vfyfznyodayjbrfvfwbm.supabase.co/functions/v1/research-manager',{method:'POST',headers:{apikey:"sb_publishable_xuU55o14Tv97vSw4GeWDcw_P0II6See",Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({...body,workspace_id:S.workspace.id}),signal:AbortSignal.timeout(125000)});
+ const data=await r.json().catch(()=>null);
+ if(!r.ok||!data)throw Error(data?.error||'Research service unavailable (HTTP '+r.status+'). Refresh queue status before retrying.');
+ return data;
+}
 async function loadResearch(){
  if(!S.isAdmin||!S.workspace||S.researchLoading)return;
  const w=S.workspace.id,uid=S.session?.user.id,revision=authRevision;
@@ -477,20 +486,31 @@ async function loadResearch(){
  S.researchLoading=true;
  if(S.tab==='AI Research')render();
  try{
-  const [requests,guides]=await Promise.all([db.from('research_requests').select(researchFields).eq('workspace_id',w).order('created_at',{ascending:false}).limit(100),db.from('research_brand_guidelines').select('guidelines,updated_at').eq('workspace_id',w).maybeSingle()]);
-  if(current()){S.researchRequests=check(requests);S.researchGuide=check(guides);S.researchError='';}
+  const [requests,guides,config]=await Promise.all([db.from('research_requests').select(researchFields).eq('workspace_id',w).order('created_at',{ascending:false}).limit(100),db.from('research_brand_guidelines').select('guidelines,updated_at').eq('workspace_id',w).maybeSingle(),researchApi({action:'config'}).catch(()=>null)]);
+  if(current()){S.researchRequests=check(requests);S.researchGuide=check(guides);S.geminiReady=config?.gemini_configured===true;S.researchError='';}
  }catch(e){if(current())S.researchError=e.message;}
  finally{if(current()){S.researchLoading=false;if(S.tab==='AI Research')render();}}
 }
 function researchStudio(){
  if(!S.isAdmin)return '<div class="panel">Administrator access required.</div>';
- const rows=S.researchRequests||[],pending=rows.filter(r=>r.status==='pending').length,working=rows.filter(r=>r.status==='researching').length,completed=rows.filter(r=>r.status==='completed').length;
- const reqs=rows.map(r=>'<article class="research-job"><div class="research-job-head"><div><strong>'+esc(r.topic||researchCategories[r.category]||r.category)+'</strong><p class="meta">'+esc(new Date(r.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+' IST · '+esc(researchCategories[r.category]||r.category)+'</p></div><span class="research-state" data-state="'+esc(r.status)+'">'+esc(researchStatuses[r.status]||r.status)+'</span></div>'+(r.report?'<p class="research-report">'+esc(r.report)+'</p>':'')+(r.result_reel_id?btn('Open researched reel','researchOpenReel',r.result_reel_id,'secondary'):'')+'</article>').join('');
- return '<div class="sectionhead"><div><h1>AI Research Studio</h1><p class="muted">ChatGPT-powered content research for Hemlata Ri Duniya</p></div>'+btn(S.researchLoading?'Loading…':'Refresh','researchRefresh')+'</div><div class="panel research-hero"><small>RESEARCH WORKSPACE</small><h2>From curiosity to a researched reel</h2><p>Queue a topic for the ChatGPT research agent. Requests are processed on its hourly schedule, not instantly. Drafts need human review.</p><div class="research-kpis"><div><strong>'+pending+'</strong><small>Queued</small></div><div><strong>'+working+'</strong><small>Researching</small></div><div><strong>'+completed+'</strong><small>Completed</small></div></div></div>'+
+ const rows=S.researchRequests||[],pending=rows.filter(r=>r.status==='pending').length,working=rows.filter(r=>['researching','gemini_running'].includes(r.status)).length,completed=rows.filter(r=>r.status==='completed').length;
+ const visible=rows.filter(r=>!S.researchFilter||S.researchFilter==='all'||(S.researchFilter==='running'?['researching','gemini_running'].includes(r.status):r.status===S.researchFilter));
+ const reqs=visible.map(r=>{
+  const active=['researching','gemini_running'].includes(r.status);
+  const action=(label,a)=>btn(label,a,r.id,'secondary');
+  const actions=(r.status==='pending'?action('Edit','researchEdit'):'')+
+   (r.status==='pending'||active?action('Cancel','researchCancel'):'')+
+   (['failed','cancelled'].includes(r.status)?action('Retry with ChatGPT','researchRetry'):'')+
+   (S.geminiReady&&['pending','failed','cancelled'].includes(r.status)?action('Research now · Gemini','researchRun'):'')+
+   (!active?action('Delete','researchDelete'):'')+
+   (r.result_reel_id?btn('Open reel','researchOpenReel',r.result_reel_id,'primary'):'');
+  return '<article class="research-job"><div class="research-job-head"><div><strong>'+esc(r.topic||researchCategories[r.category]||r.category)+'</strong><p class="meta">'+esc(new Date(r.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+' IST · '+esc(researchCategories[r.category]||r.category)+'</p><small>'+(r.engine==='gemini'?'Gemini':'ChatGPT')+' · '+Number(r.attempts||0)+' attempts</small></div><span class="research-state" data-state="'+esc(r.status)+'">'+esc(researchStatuses[r.status]||r.status)+'</span></div>'+(r.report?'<p class="research-report">'+esc(r.report)+'</p>':'')+'<div class="research-job-actions">'+actions+'</div></article>';
+ }).join('');
+ return '<div class="sectionhead"><div><h1>AI Research Studio</h1><p class="muted">ChatGPT + Gemini · Hemlata Ri Duniya</p></div>'+btn(S.researchLoading?'Loading…':'Refresh','researchRefresh')+'</div><div class="panel research-hero"><small>RESEARCH WORKSPACE</small><h2>Choose how you research</h2><p>ChatGPT processes queued requests hourly. Gemini starts immediately with Google Search grounding. Both create drafts for human review.</p><div class="research-kpis"><div><strong>'+pending+'</strong><small>Queued</small></div><div><strong>'+working+'</strong><small>Researching</small></div><div><strong>'+completed+'</strong><small>Completed</small></div></div></div>'+
  (S.researchError?'<div class="panel"><p class="meta">'+esc(S.researchError)+'</p></div>':'')+
- '<div class="panel"><h2>New research request</h2><form id="researchform">'+sel('Category','category',opts(researchCategories,'auto'))+'<label>Topic / brief (optional unless custom)<textarea name="topic" rows="3" maxlength="500" placeholder="e.g. Why do Rajasthani brides wear a borla?"></textarea></label><p class="meta">One complete, source-checked reel draft per request. No automatic publishing.</p><button class="primary" type="submit">Queue research</button></form></div>'+
- '<div class="panel"><div class="sectionhead"><h2>Research history</h2><small>Latest 100 requests</small></div>'+(reqs||'<p class="muted">'+(S.researchLoading?'Loading requests…':'No research requests yet.')+'</p>')+'</div>'+
- '<div class="panel"><h2>Brand knowledge base</h2><p class="meta">The agent reads these guidelines for every queued request.</p>'+(S.researchGuide?'<form id="researchguideform"><label>Content and research guidelines<textarea name="guidelines" rows="10" maxlength="12000" required>'+esc(S.researchGuide.guidelines)+'</textarea></label><button type="submit" class="secondary">Save guidelines</button></form>':'<p class="muted">Guidelines not available.</p>')+'</div>';
+ '<div class="panel"><h2>New research request</h2><form id="researchform"><div class="research-engines"><label><input type="radio" name="engine" value="chatgpt" checked><span><strong>ChatGPT</strong><small>Context-aware · hourly queue</small></span></label><label><input type="radio" name="engine" value="gemini" '+(S.geminiReady?'':'disabled')+'><span><strong>Gemini</strong><small>'+(S.geminiReady?'Research now · Google Search':'Set GEMINI_API_KEY in Supabase Secrets')+'</small></span></label></div>'+sel('Category','category',opts(researchCategories,'auto'))+'<label>Topic / brief (optional unless custom)<textarea name="topic" rows="3" maxlength="500" placeholder="e.g. Why do Rajasthani brides wear a borla?"></textarea></label><p class="meta">One draft per request. Gemini may use paid API quota. No automatic publishing.</p><button class="primary" type="submit">Queue research</button></form></div>'+
+ '<div class="panel"><div class="sectionhead"><h2>Manage research</h2><small>Latest 100 requests</small></div><label>Show<select id="research-filter">'+opts({all:'All requests',pending:'Queued',running:'Running',completed:'Completed',failed:'Failed',cancelled:'Cancelled'},S.researchFilter||'all')+'</select></label>'+(reqs||'<p class="muted">'+(S.researchLoading?'Loading requests…':'No matching requests.')+'</p>')+'</div>'+
+ '<div class="panel"><h2>Brand knowledge base</h2><p class="meta">Shared guidelines for both research engines.</p>'+(S.researchGuide?'<form id="researchguideform"><label>Content and research guidelines<textarea name="guidelines" rows="10" maxlength="12000" required>'+esc(S.researchGuide.guidelines)+'</textarea></label><button type="submit" class="secondary">Save guidelines</button></form>':'<p class="muted">Guidelines not available.</p>')+'</div>';
 }
 
 const navs=[['Dashboard','home'],['Reel ideas','reels'],['Affiliate links','link'],['Calendar','calendar'],['Analytics','analytics'],['Auto DM','dm'],['AI Research','research'],['Settings','settings']];
@@ -614,7 +634,14 @@ try{
  const topic=String(v.topic||'').trim(),category=v.category;
  if(!Object.hasOwn(researchCategories,category)||topic.length>500||(category==='custom'&&!topic))throw Error('Enter a custom topic or select a category.');
  if((S.researchRequests||[]).some(r=>['pending','researching'].includes(r.status)&&r.category===category&&String(r.topic||'').trim().toLowerCase()===topic.toLowerCase()))throw Error('A matching research request is already queued.');
- check(await db.from('research_requests').insert({workspace_id:S.workspace.id,category,topic}));toast('Research request queued');await loadResearch();
+ if(v.engine==='gemini'){
+ if(!S.geminiReady)throw Error('Gemini API key is not configured.');
+ if(submit)submit.textContent='Researching…';
+ await researchApi({action:'run',category,topic});toast('Research draft saved');
+ }else{check(await db.from('research_requests').insert({workspace_id:S.workspace.id,category,topic}));toast('Research request queued');}
+ await loadResearch();
+ }else if(form.id==='researcheditform'){
+ await researchApi({action:'edit',id,category:v.category,topic:String(v.topic||'').trim()});modal.close();toast('Request updated');await loadResearch();
  }else if(form.id==='researchguideform'){
  if(!S.isAdmin)throw Error('Administrator access required.');
  const guidelines=String(v.guidelines||'').trim();
@@ -650,7 +677,7 @@ try{
  else if(form.id==='taxonomyform'){const name=v.name.trim(),table=v.table,info=taxonomyInfo[table];if(!info||!name||name.length>80)throw Error('Enter a valid name (up to 80 characters).');if(info.items().some(r=>r.id!==id&&r.name.toLowerCase()===name.toLowerCase()))throw Error('This name already exists.');await write(table,id,{name});modal.close();await load();toast(id?'Updated':'Added')}
 }catch(err){if(form.id==='reelform'&&modal.open&&form.isConnected)form.reelMessage?.(err?.message||'Could not save reel.',true);fail(err)}finally{S.busy=false;if(submit){submit.disabled=false;if(form.id==='reelform')submit.textContent='Save reel';}}});
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.query=e.target.value;refreshResults()}});
-document.addEventListener('change',e=>{if(e.target.id==='ra-range'||e.target.id==='ra-sort'){if(e.target.id==='ra-range')S.reelRange=Number(e.target.value);else S.reelSort=e.target.value;const current=root.querySelector('.ra-section');if(current){const temp=document.createElement('div');temp.innerHTML=reelAnalytics();current.replaceWith(temp.firstElementChild);}return;}if(e.target.id==='filter'){S.filter=e.target.value;refreshResults()}else if(e.target.id==='show-account-passwords'){const form=e.target.closest('#passwordform');form?.querySelectorAll('input[autocomplete$="password"]').forEach(input=>input.type=e.target.checked?'text':'password')}});
+document.addEventListener('change',e=>{if(e.target.id==='research-filter'){S.researchFilter=e.target.value;render();return;}if(e.target.name==='engine'&&e.target.closest('#researchform')){e.target.form.querySelector('[type=submit]').textContent=e.target.value==='gemini'?'Research now':'Queue research';return;}if(e.target.id==='ra-range'||e.target.id==='ra-sort'){if(e.target.id==='ra-range')S.reelRange=Number(e.target.value);else S.reelSort=e.target.value;const current=root.querySelector('.ra-section');if(current){const temp=document.createElement('div');temp.innerHTML=reelAnalytics();current.replaceWith(temp.firstElementChild);}return;}if(e.target.id==='filter'){S.filter=e.target.value;refreshResults()}else if(e.target.id==='show-account-passwords'){const form=e.target.closest('#passwordform');form?.querySelectorAll('input[autocomplete$="password"]').forEach(input=>input.type=e.target.checked?'text':'password')}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,id=b.dataset.id;try{
  if(a==='authmode'){S.mode=id;auth()}else if(a==='logout'){check(await db.auth.signOut());S.recovery=false;S.mode='login';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close();auth()}
  else if(a==='reload')await load();
@@ -683,6 +710,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  else if(a==='dmHistory')dmHistory(id);
  else if(a==='nav'){if(['Auto DM','AI Research'].includes(id)&&!S.isAdmin)return;S.tab=id;S.query='';S.filter='all';render();window.scrollTo(0,0);if(id==='Analytics')void refreshInstagram();if(id==='Dashboard'||id==='Analytics')void refreshLiveFollowers();if(id==='Auto DM')void loadDm();if(id==='AI Research')void loadResearch()}
  else if(a==='researchRefresh'){await loadResearch()}
+ else if(a==='researchEdit'){const r=S.researchRequests?.find(x=>x.id===id&&x.status==='pending');if(!r)return;show('Edit research request','<form id="researcheditform" data-id="'+esc(id)+'">'+sel('Category','category',opts(researchCategories,r.category))+area('Research topic','topic',r.topic,4)+'<div class="formfooter">'+btn('Cancel','close')+'<button class="primary" type="submit">Save changes</button></div></form>');}
+ else if(['researchCancel','researchDelete','researchRetry','researchRun'].includes(a)){if(S.busy)return;const action={researchCancel:'cancel',researchDelete:'delete',researchRetry:'retry',researchRun:'run'}[a];if(action==='delete'&&!confirm('Delete this request history? Any saved reel will be kept.'))return;if(action==='cancel'&&!confirm('Cancel this request? A running agent may still use API quota, but cannot save a draft.'))return;if(action==='run'&&!confirm('Run Gemini research now? This may use API quota.'))return;S.busy=true;b.disabled=true;try{if(action==='run')b.textContent='Researching…';await researchApi({action,id});toast(action==='run'?'Research draft saved':'Queue updated');}finally{S.busy=false;b.disabled=false;await loadResearch();}}
  else if(a==='researchOpenReel'){await load();if(S.reels.some(r=>r.id===id))reelForm(id);else toast('Reel no longer available',true);}
  else if(a==='toggleBoard'){S.board=!S.board;render()}
  else if(a==='scheduleReel')scheduleReelForm(id);
