@@ -55,7 +55,7 @@ function auth(){
  const title={login:'Welcome back',signup:'Create your account',reset:'Reset your password',recover:'Choose a new password'}[m];
  root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>'+title+'</h1><p class="muted">Your creative workspace for reels and affiliate links.</p><form id="authform">'+(m==='recover'?'':field('Email address','email','','email',true))+(m==='reset'?'': '<label>Password<input name="password" type="password" minlength="8" autocomplete="'+(m==='login'?'current-password':'new-password')+'" required></label>')+'<button class="primary wide" type="submit">'+({login:'Sign in',signup:'Create account',reset:'Send reset link',recover:'Update password'}[m])+'</button></form><div class="authlinks">'+(m==='login'?btn('Create an account','authmode','signup')+btn('Forgot password?','authmode','reset'):m==='recover'?btn('Cancel recovery','logout'):btn('Back to sign in','authmode','login'))+'</div><small>Private content · Workspace approval required</small><nav class="legal-nav" aria-label="Legal pages"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/data-deletion">Data Deletion</a></nav></div></main>';
 }
-async function load(){
+async function load({preserveOnError=false}={}){
  if(!authReady)return;
  if(!S.session||S.recovery){auth();return}
  const uid=S.session.user.id, revision=authRevision;
@@ -73,8 +73,8 @@ async function load(){
  await loadAnalytics(w,uid,revision);
  if(S.session?.user.id!==uid||authRevision!==revision)return;
  S.reels.sort((a,b)=>b.updated_at.localeCompare(a.updated_at)); S.links.sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
- S.categories.sort((a,b)=>a.name.localeCompare(b.name));S.series.sort((a,b)=>a.name.localeCompare(b.name));render();if(metaCallback)void finishMeta();else if(liveFollowerVisible())void refreshLiveFollowers();
- }catch(e){if(S.session?.user.id!==uid||authRevision!==revision)return;root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not load workspace</h1><p>'+esc(e.message)+'</p>'+btn('Retry','reload')+btn('Sign out','logout')+'</div></main>';fail(e)}
+ S.categories.sort((a,b)=>a.name.localeCompare(b.name));S.series.sort((a,b)=>a.name.localeCompare(b.name));render();if(metaCallback)void finishMeta();else if(liveFollowerVisible())void refreshLiveFollowers();return true;
+ }catch(e){if(S.session?.user.id!==uid||authRevision!==revision)return false;if(preserveOnError){fail(e);return false;}root.innerHTML='<main class="auth"><div class="authcard">'+brand+'<h1>Could not load workspace</h1><p>'+esc(e.message)+'</p>'+btn('Retry','reload')+btn('Sign out','logout')+'</div></main>';fail(e)}
 }
 const pill=(label,kind='')=>'<span class="pill '+esc(kind)+'">'+esc(label)+'</span>';
 const cat=r=>S.categories.find(c=>c.id===r.category_id)?.name||'Uncategorized';
@@ -531,6 +531,73 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   S.busy=true;b.disabled=true;try{check(await db.from(table).delete().eq('workspace_id',S.workspace.id).eq('id',row.id).select('id').single());await load();toast('Deleted')}finally{S.busy=false;b.disabled=false;}
  }
  }catch(err){fail(err)}});
+
+/* Mobile pull-to-refresh. Preserve the selected tab and filters. */
+(function installPullToRefresh(){
+ const indicator=document.createElement('div');
+ indicator.id='pull-refresh-indicator';indicator.className='pull-refresh-indicator';indicator.setAttribute('role','status');indicator.setAttribute('aria-live','polite');indicator.hidden=true;
+ indicator.innerHTML='<span class="pull-refresh-icon" aria-hidden="true"></span><span class="pull-refresh-label"></span>';
+ document.body.appendChild(indicator);
+ const label=indicator.querySelector('.pull-refresh-label'),threshold=76;
+ let gesture=null,refreshing=false,suppressClickUntil=0;
+ const canRefresh=()=>!!S.session&&!!S.workspace&&!S.recovery&&!modal.open&&!S.busy&&!S.dmLoading&&!S.refreshingInstagram&&!metaCallback&&!!root.querySelector('.layout');
+ const atTop=()=>Math.max(window.scrollY||0,document.scrollingElement?.scrollTop||0)<=2;
+ const excluded=t=>!!t.closest('input,textarea,select,button,a,[contenteditable],dialog,.bottom,aside,.board,.toolbar,[data-no-pull-refresh]');
+ function display(distance,mode){
+  indicator.hidden=false;indicator.dataset.mode=mode;
+  indicator.style.setProperty('--pull-offset',Math.min(88,distance)+'px');
+  const header=root.querySelector('.main > header');
+  indicator.style.setProperty('--pull-top',Math.max(0,header?.getBoundingClientRect().bottom||0)+'px');
+  const message=mode==='refreshing'?'Refreshing…':mode==='ready'?'Release to refresh':'Pull down to refresh';
+  if(label.textContent!==message)label.textContent=message;
+ }
+ function reset(){gesture=null;indicator.hidden=true;indicator.dataset.mode='';indicator.style.setProperty('--pull-offset','0px');}
+ async function runRefresh(){
+  if(refreshing||!canRefresh())return;
+  refreshing=true;display(76,'refreshing');
+  const uid=S.session.user.id,w=S.workspace.id,revision=authRevision;
+  const current=()=>S.session?.user.id===uid&&S.workspace?.id===w&&authRevision===revision;
+  try{
+   const ok=await load({preserveOnError:true});
+   if(!ok||!current())return;
+   if(S.tab==='Auto DM'&&S.isAdmin){await loadDm();if(S.dmError)throw Error(S.dmError);}
+   if(current()){
+    if(S.analyticsError)throw Error(S.analyticsError);
+    toast('Refreshed');
+   }
+  }catch(e){if(current())fail(e);}
+  finally{refreshing=false;reset();}
+ }
+ root.addEventListener('touchstart',e=>{
+  if(refreshing||e.touches.length!==1||!canRefresh()||!atTop()||!(e.target instanceof Element)||excluded(e.target)||!e.target.closest('.main')){if(!refreshing)reset();return;}
+  const t=e.touches[0];gesture={x:t.clientX,y:t.clientY,id:t.identifier,distance:0,claimed:false};
+ },{passive:true});
+ root.addEventListener('touchmove',e=>{
+  if(!gesture||refreshing)return;
+  if(e.touches.length!==1||!canRefresh()){reset();return;}
+  const t=e.touches[0];if(t.identifier!==gesture.id){reset();return;}
+  const dx=t.clientX-gesture.x,dy=t.clientY-gesture.y;
+  if(!gesture.claimed){
+   if(dy<-8||Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)){reset();return;}
+   if(dy<10)return;
+   if(!atTop()||!e.cancelable){reset();return;}
+   gesture.claimed=true;
+  }
+  if(e.cancelable)e.preventDefault();
+  gesture.distance=Math.max(0,dy*.55);
+  display(gesture.distance,gesture.distance>=threshold?'ready':'pulling');
+ },{passive:false});
+ root.addEventListener('touchend',e=>{
+  if(!gesture||!Array.from(e.changedTouches).some(t=>t.identifier===gesture.id))return;
+  const claimed=gesture.claimed,ready=claimed&&gesture.distance>=threshold;
+  if(claimed)suppressClickUntil=Date.now()+350;
+  reset();if(ready)void runRefresh();
+ },{passive:true});
+ root.addEventListener('touchcancel',()=>{if(!refreshing)reset();},{passive:true});
+ root.addEventListener('click',e=>{if(Date.now()<suppressClickUntil){e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&!refreshing)reset();});
+})();
+
 modal.addEventListener('cancel',e=>{if(S.busy)e.preventDefault()});
 modal.addEventListener('close',()=>{modal.querySelector('#passwordform')?.reset();});
 if(!db){root.innerHTML='<main class="auth"><h1>Unable to start HRD Studio</h1><p>Refresh to reload the Supabase connection.</p></main>'}
