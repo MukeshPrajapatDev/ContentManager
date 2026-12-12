@@ -137,3 +137,20 @@ dialog.reel-editor{padding:0;width:min(94vw,850px);height:min(88dvh,900px);max-h
  .reel-editor .formgrid{grid-template-columns:1fr 1fr;gap:12px}
 }
 @media(max-width:340px){.reel-editor .formgrid{grid-template-columns:1fr}}
+
+
+/* Keep Publish fields reachable above the mobile keyboard and save footer. */
+.reel-editor #reelform{min-width:0;grid-template-columns:minmax(0,1fr)}
+.reel-editor-scroll{min-width:0;overflow-x:hidden;touch-action:pan-y;scroll-padding-bottom:24px}
+.reel-editor-panel{min-width:0;grid-template-columns:minmax(0,1fr);align-content:start}
+#reel-panel-publish{padding-bottom:12px}
+#reel-panel-publish>label,#reel-panel-publish input,#reel-panel-publish .reel-writing{min-width:0;max-width:100%;width:100%}
+#reel-panel-publish input[type=date]{display:block;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none}
+#reel-panel-publish input[type=date]::-webkit-date-and-time-value{text-align:left;min-width:0}
+#reel-panel-publish textarea{overflow-wrap:anywhere;word-break:break-word}
+@media(max-width:640px), (hover:none) and (pointer:coarse){
+ dialog.reel-editor{position:fixed;inset:auto;top:var(--reel-viewport-top,0px);left:0;margin:0;width:100%;max-width:100%;height:var(--reel-viewport-height,100dvh);max-height:var(--reel-viewport-height,100dvh);border:0;border-radius:0}
+}
+@media(max-height:500px) and (max-width:640px){
+ .reel-editor-heading{padding-top:8px;padding-bottom:8px}
+}
