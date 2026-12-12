@@ -469,7 +469,7 @@ function dmHistory(id){
 
 const researchCategories={auto:'Discover automatically',rituals:'Wedding rituals',folk:'Folk stories',heritage:'Rajasthan heritage',music:'Folk music',jewellery:'Traditional jewellery',language:'Rajasthani language',custom:'Custom topic'};
 const researchStatuses={pending:'Queued',researching:'Researching',gemini_running:'Researching now',completed:'Completed',failed:'Needs attention',cancelled:'Cancelled'};
-const researchFields='id,category,topic,status,engine,created_at,started_at,finished_at,attempts,result_reel_id,report';
+const researchFields='id,category,topic,status,engine,created_at,started_at,finished_at,attempts,result_reel_id,report,phase,phase_detail,last_activity_at,execution_log';
 async function researchApi(body){
  if(!S.isAdmin||!S.workspace)throw Error('Administrator access required.');
  const session=check(await db.auth.getSession()).session;
@@ -491,11 +491,57 @@ async function loadResearch(){
  }catch(e){if(current())S.researchError=e.message;}
  finally{if(current()){S.researchLoading=false;if(S.tab==='AI Research')render();}}
 }
-function researchStudio(){
- if(!S.isAdmin)return '<div class="panel">Administrator access required.</div>';
- const rows=S.researchRequests||[],pending=rows.filter(r=>r.status==='pending').length,working=rows.filter(r=>['researching','gemini_running'].includes(r.status)).length,completed=rows.filter(r=>r.status==='completed').length;
+
+const researchPhases=[['claimed','Claimed'],['context','Load context'],['discovery','Discover topic'],['web_research','Web research'],['fact_check','Fact-check'],['drafting','Write script'],['saving','Save draft'],['completed','Completed']];
+const researchClock=x=>x&&Number.isFinite(Date.parse(x))?new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',second:'2-digit'}):'—';
+function researchDuration(ms){if(!Number.isFinite(ms))return '—';const s=Math.max(0,Math.floor(ms/1000));return (s>=3600?Math.floor(s/3600)+'h ':'')+(s>=60?Math.floor(s%3600/60)+'m ':'')+(s%60)+'s'}
+function researchTiming(r,rows){
+ const now=Date.now(),start=Date.parse(r.started_at),finish=Date.parse(r.finished_at),activity=Date.parse(r.last_activity_at||r.started_at),active=['researching','gemini_running'].includes(r.status),elapsed=Number.isFinite(start)?(Number.isFinite(finish)?finish:now)-start:NaN;
+ const stale=active&&(!Number.isFinite(activity)||now-activity>10*60000);
+ let eta='Not applicable';
+ if(r.status==='pending'){
+  if(r.engine==='chatgpt'){
+   const ahead=rows.filter(x=>x.engine==='chatgpt'&&x.status==='pending'&&Date.parse(x.created_at)<Date.parse(r.created_at)).length;
+   const slot=new Date(now);slot.setUTCMinutes(46,44,0);if(slot.getTime()<=now)slot.setUTCHours(slot.getUTCHours()+1);
+   const estimate=new Date(slot.getTime()+ahead*3600000);
+   eta=rows.length<100?'Nominal pickup: '+researchClock(estimate.toISOString())+' IST · '+ahead+' queued ahead (not a deadline)':'Hourly pickup; queue length may be incomplete';
+  }else eta='Waiting for worker';
+ }else if(active){
+  const timings=rows.filter(x=>x.engine===r.engine&&x.status==='completed'&&x.attempts===1).map(x=>Date.parse(x.finished_at)-Date.parse(x.started_at)).filter(x=>Number.isFinite(x)&&x>0).sort((a,b)=>a-b);
+  if(stale)eta='Unknown — last checkpoint is stale';
+  else if(timings.length<3)eta='Collecting duration history (need 3 completed first attempts)';
+  else{const median=(timings[Math.floor((timings.length-1)/2)]+timings[Math.floor(timings.length/2)])/2;eta=elapsed>=median?'Past typical duration; ETA unknown':'~'+researchDuration(median-elapsed)+' remaining, based on median of '+timings.length+' completed jobs';}
+ }
+ const events=Array.isArray(r.execution_log)?r.execution_log:[];
+ const phase=researchPhases.find(x=>x[0]===r.phase)?.[1]||(active?'Activity unconfirmed':researchStatuses[r.status]||r.status);
+ const currentEvents=events.filter(e=>e.attempt===r.attempts&&e.engine===r.engine);
+ const phaseTrack=r.engine==='chatgpt'&&(active||r.status==='completed'||events.length)?'<div class="research-track">'+researchPhases.map(([key,label])=>{const reached=currentEvents.some(e=>e.phase===key),isCurrent=r.phase===key;return '<span class="'+(isCurrent?'current':reached?'visited':'unvisited')+'">'+esc(label)+'</span>'}).join('')+'</div>':'';
+ const timeline=events.length?events.slice().reverse().map(e=>'<div class="research-event"><time>'+esc(researchClock(e.at))+' IST</time><div><strong>'+esc(researchPhases.find(x=>x[0]===e.phase)?.[1]||e.phase)+' · Attempt '+Number(e.attempt||0)+'</strong><p>'+esc(e.message)+'</p></div></div>').join(''):'<p class="meta">No historical checkpoints were recorded for this attempt.</p>';
+ return '<div class="research-progress"><div class="research-progress-heading"><strong>'+esc(phase)+'</strong>'+(stale?'<span class="research-state" data-state="failed">Activity unconfirmed</span>':'')+'</div>'+(r.phase_detail?'<p class="meta">'+esc(r.phase_detail)+'</p>':'')+phaseTrack+'<div class="research-times"><div><small>Elapsed '+(r.status==='pending'?'queue wait':'execution')+'</small><strong>'+esc(researchDuration(r.status==='pending'?now-Date.parse(r.created_at):elapsed))+'</strong></div><div><small>Last recorded activity</small><strong>'+esc(researchClock(r.last_activity_at))+'</strong></div><div class="research-eta"><small>Estimated timing</small><strong>'+esc(eta)+'</strong></div></div>'+(stale?'<p class="meta">No recent checkpoint. This does not prove the worker is running or stopped. Stale retry becomes eligible after 3 hours of no activity.</p>':'')+'<details class="research-log" data-job="'+esc(r.id)+'"><summary>Execution log · '+events.length+' events</summary>'+timeline+'</details></div>';
+}
+let researchPollBusy=false;
+async function pollResearchQueue(){
+ if(researchPollBusy||S.researchLoading||S.busy||S.tab!=='AI Research'||!S.isAdmin||!S.workspace||document.hidden||modal.open)return;
+ const w=S.workspace.id,rev=authRevision;
+ researchPollBusy=true;
+ try{
+ const data=check(await db.from('research_requests').select(researchFields).eq('workspace_id',w).order('created_at',{ascending:false}).limit(100));
+ if(S.workspace?.id!==w||authRevision!==rev||S.tab!=='AI Research'||S.busy||modal.open)return;
+ const list=root.querySelector('#research-queue-items');if(!list||list.contains(document.activeElement)&&document.activeElement.tagName!=='SUMMARY')return;
+ const open=[...list.querySelectorAll('details[open]')].map(x=>x.dataset.job);
+ S.researchRequests=data;list.innerHTML=researchQueueItems(data);
+ list.querySelectorAll('details').forEach(x=>{x.open=open.includes(x.dataset.job)});
+ const stats=root.querySelector('#research-kpis');if(stats)stats.innerHTML=researchKpis(data);
+ const stamp=root.querySelector('#research-poll-status');if(stamp)stamp.textContent='Updated '+researchClock(new Date().toISOString())+' IST · auto-refresh 15s';
+ }catch(e){const stamp=root.querySelector('#research-poll-status');if(stamp)stamp.textContent='Refresh failed — showing last saved data';}
+ finally{researchPollBusy=false;}
+}
+setInterval(()=>{void pollResearchQueue()},15000);
+function researchKpis(rows){return '<div><strong>'+rows.filter(r=>r.status==='pending').length+'</strong><small>Queued</small></div><div><strong>'+rows.filter(r=>['researching','gemini_running'].includes(r.status)).length+'</strong><small>Claimed / running</small></div><div><strong>'+rows.filter(r=>r.status==='completed').length+'</strong><small>Completed</small></div>'}
+
+function researchQueueItems(rows){
  const visible=rows.filter(r=>!S.researchFilter||S.researchFilter==='all'||(S.researchFilter==='running'?['researching','gemini_running'].includes(r.status):r.status===S.researchFilter));
- const reqs=visible.map(r=>{
+ return visible.map(r=>{
   const active=['researching','gemini_running'].includes(r.status);
   const action=(label,a)=>btn(label,a,r.id,'secondary');
   const actions=(r.status==='pending'?action('Edit','researchEdit'):'')+
@@ -504,12 +550,17 @@ function researchStudio(){
    (S.geminiReady&&['pending','failed','cancelled'].includes(r.status)?action('Research now · Gemini','researchRun'):'')+
    (!active?action('Delete','researchDelete'):'')+
    (r.result_reel_id?btn('Open reel','researchOpenReel',r.result_reel_id,'primary'):'');
-  return '<article class="research-job"><div class="research-job-head"><div><strong>'+esc(r.topic||researchCategories[r.category]||r.category)+'</strong><p class="meta">'+esc(new Date(r.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+' IST · '+esc(researchCategories[r.category]||r.category)+'</p><small>'+(r.engine==='gemini'?'Gemini':'ChatGPT')+' · '+Number(r.attempts||0)+' attempts</small></div><span class="research-state" data-state="'+esc(r.status)+'">'+esc(researchStatuses[r.status]||r.status)+'</span></div>'+(r.report?'<p class="research-report">'+esc(r.report)+'</p>':'')+'<div class="research-job-actions">'+actions+'</div></article>';
- }).join('');
- return '<div class="sectionhead"><div><h1>AI Research Studio</h1><p class="muted">ChatGPT + Gemini · Hemlata Ri Duniya</p></div>'+btn(S.researchLoading?'Loading…':'Refresh','researchRefresh')+'</div><div class="panel research-hero"><small>RESEARCH WORKSPACE</small><h2>Choose how you research</h2><p>ChatGPT processes queued requests hourly. Gemini starts immediately using Tavily web research. Both create drafts for human review.</p><div class="research-kpis"><div><strong>'+pending+'</strong><small>Queued</small></div><div><strong>'+working+'</strong><small>Researching</small></div><div><strong>'+completed+'</strong><small>Completed</small></div></div></div>'+
+  return '<article class="research-job"><div class="research-job-head"><div><strong>'+esc(r.topic||researchCategories[r.category]||r.category)+'</strong><p class="meta">'+esc(new Date(r.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+' IST · '+esc(researchCategories[r.category]||r.category)+'</p><small>'+(r.engine==='gemini'?'Gemini':'ChatGPT')+' · '+Number(r.attempts||0)+' attempts</small></div><span class="research-state" data-state="'+esc(r.status)+'">'+esc(researchStatuses[r.status]||r.status)+'</span></div>'+(r.report?'<p class="research-report">'+esc(r.report)+'</p>':'')+researchTiming(r,rows)+'<div class="research-job-actions">'+actions+'</div></article>';
+ }).join('')||'<p class="muted">'+(S.researchLoading?'Loading requests…':'No matching requests.')+'</p>';
+
+}
+function researchStudio(){
+ if(!S.isAdmin)return '<div class="panel">Administrator access required.</div>';
+ const rows=S.researchRequests||[];
+ return '<div class="sectionhead"><div><h1>AI Research Studio</h1><p class="muted">ChatGPT + Gemini · Hemlata Ri Duniya</p></div>'+btn(S.researchLoading?'Loading…':'Refresh','researchRefresh')+'</div><div class="panel research-hero"><small>RESEARCH WORKSPACE</small><h2>Choose how you research</h2><p>ChatGPT processes queued requests hourly. Gemini starts immediately using Tavily web research. Both create drafts for human review.</p><div class="research-kpis" id="research-kpis">'+researchKpis(rows)+'</div></div>'+
  (S.researchError?'<div class="panel"><p class="meta">'+esc(S.researchError)+'</p></div>':'')+
  '<div class="panel"><h2>New research request</h2><form id="researchform"><div class="research-engines"><label><input type="radio" name="engine" value="chatgpt" checked><span><strong>ChatGPT</strong><small>Context-aware · hourly queue</small></span></label><label><input type="radio" name="engine" value="gemini" '+(S.geminiReady?'':'disabled')+'><span><strong>Gemini</strong><small>'+(S.geminiReady?'Research now · Tavily web research':S.researchLoading?'Checking configuration…':S.geminiConfigError?'Configuration check failed: '+esc(S.geminiConfigError):S.tavilyMissing?'Set TAVILY_API_KEY in Supabase Secrets':'Set GEMINI_API_KEY in Supabase Secrets')+'</small></span></label></div>'+sel('Category','category',opts(researchCategories,'auto'))+'<label>Topic / brief (optional unless custom)<textarea name="topic" rows="3" maxlength="500" placeholder="e.g. Why do Rajasthani brides wear a borla?"></textarea></label><p class="meta">One draft per request. Gemini may use paid API quota. No automatic publishing.</p><button class="primary" type="submit">Queue research</button></form></div>'+
- '<div class="panel"><div class="sectionhead"><h2>Manage research</h2><small>Latest 100 requests</small></div><label>Show<select id="research-filter">'+opts({all:'All requests',pending:'Queued',running:'Running',completed:'Completed',failed:'Failed',cancelled:'Cancelled'},S.researchFilter||'all')+'</select></label>'+(reqs||'<p class="muted">'+(S.researchLoading?'Loading requests…':'No matching requests.')+'</p>')+'</div>'+
+ '<div class="panel"><div class="sectionhead"><h2>Manage research</h2><small>Latest 100 requests</small></div><label>Show<select id="research-filter">'+opts({all:'All requests',pending:'Queued',running:'Running',completed:'Completed',failed:'Failed',cancelled:'Cancelled'},S.researchFilter||'all')+'</select></label>'+'<p class="meta" id="research-poll-status">Auto-refresh every 15 seconds while visible</p><div id="research-queue-items">'+researchQueueItems(rows)+'</div></div>'+
  '<div class="panel"><h2>Brand knowledge base</h2><p class="meta">Shared guidelines for both research engines.</p>'+(S.researchGuide?'<form id="researchguideform"><label>Content and research guidelines<textarea name="guidelines" rows="10" maxlength="12000" required>'+esc(S.researchGuide.guidelines)+'</textarea></label><button type="submit" class="secondary">Save guidelines</button></form>':'<p class="muted">Guidelines not available.</p>')+'</div>';
 }
 
@@ -677,7 +728,7 @@ try{
  else if(form.id==='taxonomyform'){const name=v.name.trim(),table=v.table,info=taxonomyInfo[table];if(!info||!name||name.length>80)throw Error('Enter a valid name (up to 80 characters).');if(info.items().some(r=>r.id!==id&&r.name.toLowerCase()===name.toLowerCase()))throw Error('This name already exists.');await write(table,id,{name});modal.close();await load();toast(id?'Updated':'Added')}
 }catch(err){if(form.id==='reelform'&&modal.open&&form.isConnected)form.reelMessage?.(err?.message||'Could not save reel.',true);fail(err)}finally{S.busy=false;if(submit){submit.disabled=false;if(form.id==='reelform')submit.textContent='Save reel';}}});
 document.addEventListener('input',e=>{if(e.target.id==='search'){S.query=e.target.value;refreshResults()}});
-document.addEventListener('change',e=>{if(e.target.id==='research-filter'){S.researchFilter=e.target.value;render();return;}if(e.target.name==='engine'&&e.target.closest('#researchform')){e.target.form.querySelector('[type=submit]').textContent=e.target.value==='gemini'?'Research now':'Queue research';return;}if(e.target.id==='ra-range'||e.target.id==='ra-sort'){if(e.target.id==='ra-range')S.reelRange=Number(e.target.value);else S.reelSort=e.target.value;const current=root.querySelector('.ra-section');if(current){const temp=document.createElement('div');temp.innerHTML=reelAnalytics();current.replaceWith(temp.firstElementChild);}return;}if(e.target.id==='filter'){S.filter=e.target.value;refreshResults()}else if(e.target.id==='show-account-passwords'){const form=e.target.closest('#passwordform');form?.querySelectorAll('input[autocomplete$="password"]').forEach(input=>input.type=e.target.checked?'text':'password')}});
+document.addEventListener('change',e=>{if(e.target.id==='research-filter'){S.researchFilter=e.target.value;const list=root.querySelector('#research-queue-items');if(list)list.innerHTML=researchQueueItems(S.researchRequests||[]);return;}if(e.target.name==='engine'&&e.target.closest('#researchform')){e.target.form.querySelector('[type=submit]').textContent=e.target.value==='gemini'?'Research now':'Queue research';return;}if(e.target.id==='ra-range'||e.target.id==='ra-sort'){if(e.target.id==='ra-range')S.reelRange=Number(e.target.value);else S.reelSort=e.target.value;const current=root.querySelector('.ra-section');if(current){const temp=document.createElement('div');temp.innerHTML=reelAnalytics();current.replaceWith(temp.firstElementChild);}return;}if(e.target.id==='filter'){S.filter=e.target.value;refreshResults()}else if(e.target.id==='show-account-passwords'){const form=e.target.closest('#passwordform');form?.querySelectorAll('input[autocomplete$="password"]').forEach(input=>input.type=e.target.checked?'text':'password')}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,id=b.dataset.id;try{
  if(a==='authmode'){S.mode=id;auth()}else if(a==='logout'){check(await db.auth.signOut());S.recovery=false;S.mode='login';S.workspace=null;S.reels=[];S.links=[];S.joins=[];S.categories=[];S.series=[];if(modal.open)modal.close();auth()}
  else if(a==='reload')await load();
